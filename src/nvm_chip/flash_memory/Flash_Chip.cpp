@@ -39,7 +39,10 @@ namespace NVM
 			idleDieNo = dieNo;
 			Dies = new Die*[dieNo];
 			for (unsigned int dieID = 0; dieID < dieNo; dieID++)
+			{
 				Dies[dieID] = new Die(PlaneNoPerDie, Block_no_per_plane, Page_no_per_block);
+				All_dies.push_back(Dies[dieID]);
+			}
 
 			UrgentGCWriteSchCount = 0;
 
@@ -49,10 +52,34 @@ namespace NVM
 			memset(Suspension_Dist, 0, sizeof(Suspension_Dist));
 		}
 
+		std::vector<Die*> Flash_Chip::All_dies;
+
+		bool Flash_Chip::In_TES_Defer_Mode()
+		{
+#if (ERS_TO_BY_ERASE_AGE)
+			if (gnERSSuspendOffCount > 0)//N == 0: main() sets it to 0xFFFF -> always D-ES
+				return true;
+			const sim_time_type now = Simulator->Time();
+			const sim_time_type limit = (sim_time_type)ERS_SUS_TO_Time_MS * SIM_TIME_TO_MS_COEFF;
+			for (auto die : All_dies)
+			{
+				if (die->ERS_start_time != INVALID_TIME && now - die->ERS_start_time >= limit)
+					return true;
+			}
+			return false;
+#else
+			return gnERSSuspendOffCount > 0;
+#endif
+		}
+
 		Flash_Chip::~Flash_Chip()
 		{
 			for (unsigned int dieID = 0; dieID < die_no; dieID++)
+			{
+				for (auto it = All_dies.begin(); it != All_dies.end(); it++)
+					if (*it == Dies[dieID]) { All_dies.erase(it); break; }
 				delete Dies[dieID];
+			}
 			delete[] Dies;
 			delete[] _readLatency;
 			delete[] _programLatency;
@@ -157,6 +184,8 @@ namespace NVM
 			{
 				assert ( this->CurrentERSSuspendCount == 0);
 				gnTotalERSCount++;
+				//start_command_execution is only called for the FIRST start of an erase (Resume() does not call it)
+				targetDie->ERS_start_time = Simulator->Time();
 				break;
 			}
 			default:
@@ -280,6 +309,22 @@ namespace NVM
 				CurrentERSSuspendCount = 0;
 				ErsLoopBarrierTime = 0;
 
+				//erase age statistics: first start -> finish (includes the erase time itself)
+				if (targetDie->ERS_start_time != INVALID_TIME)
+				{
+					sim_time_type age = Simulator->Time() - targetDie->ERS_start_time;
+					sim_time_type age_ms = age / SIM_TIME_TO_MS_COEFF;
+					unsigned int b = (age_ms < 8) ? 0 : (age_ms < 16) ? 1 : (age_ms < 32) ? 2 : (age_ms < 64) ? 3 : (age_ms < 128) ? 4 : 5;
+					gnErsAgeHist[b]++;
+					if (age > gnErsAgeMax)
+						gnErsAgeMax = age;
+#if (ERS_CANCEL_TO_ENABLE)
+					if (age >= (sim_time_type)ERS_SUS_TO_Time_MS * SIM_TIME_TO_MS_COEFF)
+						gnErsAgeOverTOCount++;
+#endif
+					targetDie->ERS_start_time = INVALID_TIME;
+				}
+
 				break;
 			}
 			default:
@@ -330,8 +375,9 @@ namespace NVM
 
 #if  (ERS_CANCEL_TO_ENABLE)
 	#if (ERS_DEFER_SUS_ENABLE)
-				if (gnERSSuspendOffCount > 0) 
+				if (In_TES_Defer_Mode())
 				{
+					gnTESDeferSuspendCount++;
 					// go ahead to current ERS loop ~
 					RemainingExecTime = (targetDie->Expected_finish_time - Simulator->Time()) / ERS_TIME_PER_LOOP;
 					RemainingExecTime = RemainingExecTime * ERS_TIME_PER_LOOP;

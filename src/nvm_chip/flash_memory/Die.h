@@ -25,6 +25,7 @@ namespace NVM
 
 			Flash_Command* CurrentCMD, *SuspendedCMD;
 			bool Suspended;
+			sim_time_type ERS_start_time;//first start time of the ongoing (running or suspended) erase; INVALID_TIME if none. Not updated on resume.
 
 			sim_time_type STAT_TotalProgramTime, STAT_TotalReadTime, STAT_TotalEraseTime, STAT_TotalXferTime;
 		};

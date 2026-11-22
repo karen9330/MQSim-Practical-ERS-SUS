@@ -15,6 +15,11 @@
 #define ERS_CANCEL_ENABLE             (true)
 	#define ERS_CANCEL_TO_ENABLE      (true)
 	#define ERS_DEFER_SUS_ENABLE      (true)
+	// T-ES timeout definition (only used when ERS_CANCEL_TO_ENABLE):
+	//   false: original code - a WRITE request waiting in the DRAM queue >= N ms (checked on new request arrival)
+	//   true : paper definition - any ERASE (running or suspended) whose first start on the die was >= N ms ago;
+	//          while such an erase exists, ALL chips use D-ES. Checked at every suspend decision.
+	#define ERS_TO_BY_ERASE_AGE       (false)
 	#define ERS_IDEAL_SUS_ENABLE      (false)
 	#define ERS_SUS_FAST12            (false)
 
@@ -85,6 +90,13 @@ extern size_t gnErsSusToCount[];
 extern size_t gnERSSusCount;
 extern size_t gnDefERSCount;
 extern size_t gnTotalERSCount;
+
+// Erase age statistics (age = finish time - first start time on die, includes the 5ms erase itself)
+#define ERS_AGE_BUCKETS (6)                    // <8, 8-16, 16-32, 32-64, 64-128, >=128 ms
+extern size_t gnErsAgeHist[ERS_AGE_BUCKETS];
+extern sim_time_type gnErsAgeMax;
+extern size_t gnErsAgeOverTOCount;             // erases whose age reached N (ERS_SUS_TO_Time_MS)
+extern size_t gnTESDeferSuspendCount;          // suspensions executed while T-ES was in D-ES mode
 
 
 #endif // !DEFINITIONS_H

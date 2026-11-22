@@ -19,6 +19,11 @@ size_t gnERSSusCount = 0;
 size_t gnDefERSCount = 0;
 size_t gnTotalERSCount = 0;
 
+size_t gnErsAgeHist[ERS_AGE_BUCKETS] = {0, };
+sim_time_type gnErsAgeMax = 0;
+size_t gnErsAgeOverTOCount = 0;
+size_t gnTESDeferSuspendCount = 0;
+
 
 #if (ERS_CANCEL_ENABLE)
 	#if (ADAPTIVE_RPS_SCH_ENABLE)

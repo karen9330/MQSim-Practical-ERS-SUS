@@ -237,7 +237,7 @@ namespace SSD_Components
 			return;
 
 
-#if (ERS_CANCEL_TO_ENABLE)
+#if (ERS_CANCEL_TO_ENABLE && !ERS_TO_BY_ERASE_AGE)//original write-wait trigger; disabled when using the erase-age definition
 		if (((Data_Cache_Manager_Flash_Advanced*)_my_instance)->waiting_user_requests_queue_for_dram_free_slot[user_request->Stream_id].size() > 0 )
 		{
 			auto pending_write_request = ((Data_Cache_Manager_Flash_Advanced*)_my_instance)->waiting_user_requests_queue_for_dram_free_slot[user_request->Stream_id].begin();

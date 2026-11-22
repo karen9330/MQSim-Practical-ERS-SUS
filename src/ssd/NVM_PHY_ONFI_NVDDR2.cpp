@@ -177,9 +177,9 @@ namespace SSD_Components {
 			return true;
 
 #if (ERS_CANCEL_TO_ENABLE)
-		if ( gnERSSuspendOffCount > 0 )
+		if ( NVM::FlashMemory::Flash_Chip::In_TES_Defer_Mode() )
 		{
-		
+
 	#if (true == ERS_DEFER_SUS_ENABLE)
 			sim_time_type remainExeTime = targetDie->Expected_finish_time - Simulator->Time();
 			if ( remainExeTime <= ERS_TIME_PER_LOOP )

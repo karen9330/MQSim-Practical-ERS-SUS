@@ -340,6 +340,7 @@ int main(int argc, char* argv[])
 		std::cout << "ERS_CANCEL_ENABLE: " << ((ERS_CANCEL_ENABLE) ? "TRUE" : "FALSE") << std::endl;
 		std::cout << "ERS_CANCEL_TO_ENABLE: " << ((ERS_CANCEL_TO_ENABLE) ? "TRUE" : "FALSE") << std::endl;
 		std::cout << "ERS_DEFER_SUS_ENABLE: " << ((ERS_DEFER_SUS_ENABLE) ? "TRUE" : "FALSE") << std::endl;
+		std::cout << "ERS_TO_BY_ERASE_AGE: " << ((ERS_TO_BY_ERASE_AGE) ? "TRUE" : "FALSE") << std::endl;
 		std::cout << "ERS_IDEAL_SUS_ENABLE: " << ((ERS_IDEAL_SUS_ENABLE) ? "TRUE" : "FALSE") << std::endl;
 
 
@@ -388,6 +389,19 @@ int main(int argc, char* argv[])
 		std::cout << "gnERSCancelCount: " << gnERSSusCount << std::endl;
 		std::cout << "gnDefERSCount: " << gnDefERSCount << std::endl;
 		std::cout << "gnTotalERSCount: " << gnTotalERSCount << std::endl;
+
+		{
+			const char* names[ERS_AGE_BUCKETS] = { "<8ms", "8-16ms", "16-32ms", "32-64ms", "64-128ms", ">=128ms" };
+			std::cout << "Erase age (first start -> finish) histogram:";
+			for (int i = 0; i < ERS_AGE_BUCKETS; i++)
+				std::cout << " " << names[i] << "=" << gnErsAgeHist[i];
+			std::cout << std::endl;
+			std::cout << "gnErsAgeMax(us): " << gnErsAgeMax / SIM_TIME_TO_MICROSECONDS_COEFF << std::endl;
+#if (ERS_CANCEL_TO_ENABLE)
+			std::cout << "gnErsAgeOverTOCount(age>=" << ERS_SUS_TO_Time_MS << "ms): " << gnErsAgeOverTOCount << std::endl;
+#endif
+			std::cout << "gnTESDeferSuspendCount: " << gnTESDeferSuspendCount << std::endl;
+		}
 
 		PRINT_MESSAGE("Writing results to output file .......");
 		collect_results(ssd, host, (workload_defs_file_path.substr(0, workload_defs_file_path.find_last_of(".")) + "_scenario_" + std::to_string(cntr) + ".xml").c_str());
