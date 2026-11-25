@@ -186,6 +186,10 @@ namespace NVM
 				gnTotalERSCount++;
 				//start_command_execution is only called for the FIRST start of an erase (Resume() does not call it)
 				targetDie->ERS_start_time = Simulator->Time();
+#if (ERS_SUS_FAST12 && ERS_FAST12_RESUME_PENALTY)
+				//a new erase has not been resumed yet: do not cap its remaining time with the value of the previous erase
+				targetDie->PrevERSRemainingSuspendedExecTime = INVALID_TIME;
+#endif
 				break;
 			}
 			default:
@@ -368,6 +372,15 @@ namespace NVM
 				RemainingExecTime = targetDie->Expected_finish_time- Simulator->Time();
 #elif (ERS_SUS_FAST12)
 				RemainingExecTime = targetDie->Expected_finish_time- Simulator->Time();
+	#if (ERS_FAST12_RESUME_PENALTY)
+				//Expected_finish_time includes the resume penalty. Suspended again within the penalty -> no progress since the last resume
+				if (targetDie->PrevERSRemainingSuspendedExecTime != INVALID_TIME
+					&& RemainingExecTime >= targetDie->PrevERSRemainingSuspendedExecTime)
+				{
+					RemainingExecTime = targetDie->PrevERSRemainingSuspendedExecTime;
+					gnESNoProgressCount++;
+				}
+	#endif
 #else 
 				sim_time_type Time_ms = (targetDie->Expected_finish_time- Simulator->Time()) / ERS_TIME_PER_LOOP;
 				RemainingExecTime = (Time_ms + 1) * ERS_TIME_PER_LOOP;
@@ -478,6 +491,19 @@ namespace NVM
 
 			targetDie->Expected_finish_time = Simulator->Time() + targetDie->RemainingSuspendedExecTime;
 			targetDie->PrevERSRemainingSuspendedExecTime = targetDie->RemainingSuspendedExecTime;
+#if (ERS_SUS_FAST12 && ERS_FAST12_RESUME_PENALTY)
+			switch (targetDie->CurrentCMD->CommandCode)
+			{
+			case CMD_ERASE:
+			case CMD_ERASE_BLOCK:
+			case CMD_ERASE_BLOCK_MULTIPLANE:
+				targetDie->Expected_finish_time += GetSuspendEraseTime();
+				gnESResumeCount++;
+				break;
+			default:
+				break;
+			}
+#endif
 			
 			if (gnStartPrint == true && this->ChannelID == DEBUG_CH )
 //			if (this->ChannelID == 3 && this->ChipID == 3)

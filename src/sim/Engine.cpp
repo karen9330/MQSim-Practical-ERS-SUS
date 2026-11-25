@@ -23,6 +23,8 @@ size_t gnErsAgeHist[ERS_AGE_BUCKETS] = {0, };
 sim_time_type gnErsAgeMax = 0;
 size_t gnErsAgeOverTOCount = 0;
 size_t gnTESDeferSuspendCount = 0;
+size_t gnESResumeCount = 0;
+size_t gnESNoProgressCount = 0;
 
 
 #if (ERS_CANCEL_ENABLE)

@@ -22,6 +22,12 @@
 	#define ERS_TO_BY_ERASE_AGE       (false)
 	#define ERS_IDEAL_SUS_ENABLE      (false)
 	#define ERS_SUS_FAST12            (false)
+	// ES resume penalty (only used when ERS_SUS_FAST12):
+	//   false: original code - a resumed erase continues at no cost
+	//   true : every resume re-asserts the erase pulse for an extra Suspend_Erase_Time (100us) before it makes progress;
+	//          if it is suspended again within that time, it has made no progress.
+	//          The read that triggers the suspension still pays Suspend_Erase_Time, as in the original code.
+	#define ERS_FAST12_RESUME_PENALTY (false)
 
 	#define ADAPTIVE_RPS_SCH_ENABLE   (false)
 
@@ -97,6 +103,8 @@ extern size_t gnErsAgeHist[ERS_AGE_BUCKETS];
 extern sim_time_type gnErsAgeMax;
 extern size_t gnErsAgeOverTOCount;             // erases whose age reached N (ERS_SUS_TO_Time_MS)
 extern size_t gnTESDeferSuspendCount;          // suspensions executed while T-ES was in D-ES mode
+extern size_t gnESResumeCount;                 // ERS_FAST12_RESUME_PENALTY: erase resumes
+extern size_t gnESNoProgressCount;             // ERS_FAST12_RESUME_PENALTY: erase suspended again within the penalty (no progress)
 
 
 #endif // !DEFINITIONS_H
