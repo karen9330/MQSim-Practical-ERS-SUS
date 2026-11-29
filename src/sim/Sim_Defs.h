@@ -33,6 +33,24 @@
 
 #define PGM_SUS_ENABLE        (false)
 
+// Fixes for sub-page (unaligned) accesses in Data_Cache_Manager_Flash_Advanced. The original code assumes that every write
+// covers a full page; both are false in the original code and have no effect when all writes are full pages (e.g. FIO 4KB).
+//   FIX_CHIP_BUFFER_MERGE : a write that hits an LPA already waiting in the chip buffer merges its sectors into the buffered
+//                           write (original code drops them and only keeps the sectors of the first write)
+//   FIX_PARTIAL_READ_CHECK: a read that is only partially (or not) covered by its cache slot gets the same "no L2P entry or
+//                           locked by GC -> serve from cache" check as a read that misses in the cache
+#define FIX_CHIP_BUFFER_MERGE  (false)
+#define FIX_PARTIAL_READ_CHECK (false)
+
+// Diagnostic counters for the stall/deadlock investigation (no behavior change). They are only compiled in when true.
+#define DBG_STALL_COUNTERS     (false)
+// Buffer occupancy / per-write latency breakdown (no behavior change). Requires DBG_STALL_COUNTERS (uses its leak counter).
+#define DBG_BUFFER_STATS       (false)
+// A user write parked behind a GC barrier is deleted on unlock in the original code: it is never programmed and never reported
+// to the data cache, so its back-pressure budget and cache slot are never released. When true, such writes are re-translated
+// and submitted after the unlock, so they are programmed and complete through the normal path.
+#define FIX_BARRIER_WRITE_REDISPATCH (false)
+
 
 
 typedef uint64_t sim_time_type;
@@ -70,7 +88,8 @@ typedef std::string sim_object_id_type;
 #define SIM_TIME_TO_MS_COEFF 1000000
 
 #define INCREMENTAL_GC (true)
-#define BACK_PRESSUER_BUF_MAG (128)
+#define BACK_PRESSUER_BUF_MAG (128)  // author's value; back-pressure budget = channels*chips*dies*planes*sectors_per_page * this (=131072 sectors)
+#define CHIP_BUFFER_SIZE (2048)       // author's value; ring entries per chip buffer in Data_Cache_Manager_Flash_Advanced (usable = size-1); must be a multiple of 8 and >= 16
 #define ERS_SUS_DIST_COUNT   (2000)
 
 #define ERS_TIME_PER_LOOP (1000000)
@@ -105,6 +124,23 @@ extern size_t gnErsAgeOverTOCount;             // erases whose age reached N (ER
 extern size_t gnTESDeferSuspendCount;          // suspensions executed while T-ES was in D-ES mode
 extern size_t gnESResumeCount;                 // ERS_FAST12_RESUME_PENALTY: erase resumes
 extern size_t gnESNoProgressCount;             // ERS_FAST12_RESUME_PENALTY: erase suspended again within the penalty (no progress)
+extern size_t gnChipBufferMergeCount;         // FIX_CHIP_BUFFER_MERGE: buffered writes that gained sectors
+#if (DBG_STALL_COUNTERS)
+extern size_t gnDbgGCPostponed;        // GC candidate chosen but postponed (ongoing user reads/programs on the block)
+extern size_t gnDbgGCResumed;          // postponed GC resumed later (the original code never submits its erase)
+extern size_t gnDbgParkedRead;         // user reads parked behind an LPA barrier
+extern size_t gnDbgParkedWrite;        // user writes parked behind an LPA barrier
+extern size_t gnDbgDeletedRead;        // parked reads deleted on unlock without notifying the data cache
+extern size_t gnDbgDeletedWrite;       // parked writes deleted on unlock without notifying the data cache
+extern size_t gnDbgDeletedWriteSectors;
+extern size_t gnDbgOverfullWaiting;    // writes currently waiting for a free block (planes that are out of free pages)
+extern size_t gnDbgBackPressureDepth;  // current back pressure buffer usage (sectors)
+extern size_t gnDbgBackPressureLimit;
+extern void Dbg_stall_dump(bool final);
+extern void Dbg_plane_snapshot(const char* tag);   // per-plane valid/invalid/free pages and free blocks
+extern void Dbg_gc_report();                      // GC victim valid pages, migration cost and GC latency
+#endif
+extern size_t gnPartialReadCheckCount;        // FIX_PARTIAL_READ_CHECK: page reads served from cache by the added check
 
 
 #endif // !DEFINITIONS_H

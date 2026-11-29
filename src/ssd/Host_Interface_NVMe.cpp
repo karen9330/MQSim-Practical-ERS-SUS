@@ -4,6 +4,7 @@
 #include "NVM_Transaction_Flash_RD.h"
 #include "NVM_Transaction_Flash_WR.h"
 #include <assert.h>
+#include "../sim/Dbg_Buffer_Stats.h"
 
 
 #define printf(...) 
@@ -87,6 +88,9 @@ namespace SSD_Components
 
 	inline void Input_Stream_Manager_NVMe::Handle_arrived_write_data(User_Request* request)
 	{
+#if (DBG_BUFFER_STATS)
+		request->Dbg_data_arrived = Simulator->Time();
+#endif
 		segment_user_request(request);
 		((Host_Interface_NVMe*)host_interface)->broadcast_user_request_arrival_signal(request);
 	}
@@ -106,6 +110,15 @@ namespace SSD_Components
 		}
 		else
 		{
+#if (DBG_BUFFER_STATS)
+			{
+				Dbg_Write_Trace t;
+				t.Init = request->STAT_InitiationTime; t.Data_arrived = request->Dbg_data_arrived;
+				t.Last_dram_submit = request->Dbg_last_dram_submit; t.Last_dram_start = request->Dbg_last_dram_start;
+				t.Device_done = Simulator->Time(); t.Ring_rejects = request->Dbg_ring_rejects;
+				gDbgWriteTrace[((Submission_Queue_Entry*)request->IO_command_info)->Command_Identifier] = t;
+			}
+#endif
 #if (ERS_CANCEL_TO_ENABLE)
 			if (request->bNeedERSSuspensionOff == true)
 			{

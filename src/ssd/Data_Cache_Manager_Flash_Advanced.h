@@ -11,7 +11,7 @@
 #include "NVM_Transaction_Flash.h"
 
 static const size_t n_chip_buffers = 32;
-static const size_t chip_buffer_size = 2048;
+static const size_t chip_buffer_size = CHIP_BUFFER_SIZE;//author's value 2048, set in Sim_Defs.h
 
 namespace SSD_Components
 {

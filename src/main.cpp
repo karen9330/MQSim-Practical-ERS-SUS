@@ -4,6 +4,7 @@
 #include <string>
 #include <cstring>
 #include "ssd/SSD_Defs.h"
+#include "sim/Dbg_Buffer_Stats.h"
 #include "exec/Execution_Parameter_Set.h"
 #include "exec/SSD_Device.h"
 #include "exec/Host_System.h"
@@ -343,6 +344,10 @@ int main(int argc, char* argv[])
 		std::cout << "ERS_TO_BY_ERASE_AGE: " << ((ERS_TO_BY_ERASE_AGE) ? "TRUE" : "FALSE") << std::endl;
 		std::cout << "ERS_FAST12_RESUME_PENALTY: " << ((ERS_SUS_FAST12 && ERS_FAST12_RESUME_PENALTY) ? "TRUE" : "FALSE") << std::endl;
 		std::cout << "ERS_IDEAL_SUS_ENABLE: " << ((ERS_IDEAL_SUS_ENABLE) ? "TRUE" : "FALSE") << std::endl;
+#if (FIX_CHIP_BUFFER_MERGE || FIX_PARTIAL_READ_CHECK)
+		std::cout << "FIX_CHIP_BUFFER_MERGE: " << ((FIX_CHIP_BUFFER_MERGE) ? "TRUE" : "FALSE") << std::endl;
+		std::cout << "FIX_PARTIAL_READ_CHECK: " << ((FIX_PARTIAL_READ_CHECK) ? "TRUE" : "FALSE") << std::endl;
+#endif
 
 
 #if (ERS_CANCEL_TO_ENABLE)	
@@ -387,6 +392,19 @@ int main(int argc, char* argv[])
 			std::cout <<	gnErsSusToCount[i] << std::endl;
 		}
 
+#if (DBG_STALL_COUNTERS)
+		Dbg_stall_dump(true);
+#endif
+#if (DBG_BUFFER_STATS)
+		Dbg_buffer_report();
+#endif
+#if (DBG_STALL_COUNTERS)
+		Dbg_plane_snapshot("FINAL");
+#if (DBG_BUFFER_STATS)
+		Dbg_window_final();
+#endif
+		Dbg_gc_report();
+#endif
 		std::cout << "gnERSCancelCount: " << gnERSSusCount << std::endl;
 		std::cout << "gnDefERSCount: " << gnDefERSCount << std::endl;
 		std::cout << "gnTotalERSCount: " << gnTotalERSCount << std::endl;
@@ -402,6 +420,12 @@ int main(int argc, char* argv[])
 			std::cout << "gnErsAgeOverTOCount(age>=" << ERS_SUS_TO_Time_MS << "ms): " << gnErsAgeOverTOCount << std::endl;
 #endif
 			std::cout << "gnTESDeferSuspendCount: " << gnTESDeferSuspendCount << std::endl;
+#if (FIX_CHIP_BUFFER_MERGE)
+			std::cout << "gnChipBufferMergeCount: " << gnChipBufferMergeCount << std::endl;
+#endif
+#if (FIX_PARTIAL_READ_CHECK)
+			std::cout << "gnPartialReadCheckCount: " << gnPartialReadCheckCount << std::endl;
+#endif
 #if (ERS_SUS_FAST12 && ERS_FAST12_RESUME_PENALTY)
 			std::cout << "gnESResumeCount: " << gnESResumeCount << std::endl;
 			std::cout << "gnESNoProgressCount: " << gnESNoProgressCount << std::endl;

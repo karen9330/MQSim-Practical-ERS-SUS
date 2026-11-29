@@ -1,6 +1,7 @@
 #include "IO_Flow_Base.h"
 #include "../ssd/Host_Interface_Defs.h"
 #include "../sim/Engine.h"
+#include "../sim/Dbg_Buffer_Stats.h"
 
 extern bool gnStartPrint;
 
@@ -353,6 +354,21 @@ namespace Host_Components
 //			write_log_file << request->Arrival_time << " " << (Simulator->Time()) << "  " << (request_delay / SIM_TIME_TO_MICROSECONDS_COEFF) << " " <<	request->LBA_count << std::endl;
 // 			write_log_file <<(Simulator->Time() / SIM_TIME_TO_MICROSECONDS_COEFF)<< "  " << (request_delay / SIM_TIME_TO_MICROSECONDS_COEFF) << "  " << request->LBA_count << std::endl;
 			write_log_file <<(Simulator->Time() / SIM_TIME_TO_MICROSECONDS_COEFF)<< "  " << (request_delay / SIM_TIME_TO_MICROSECONDS_COEFF) << "  " << request->LBA_count << " " << request->Start_LBA << " " << request->Arrival_time << " " << request->Enqueue_time<< std::endl;
+#if (DBG_BUFFER_STATS)
+			{
+				//arrival enqueue init data_arrived last_dram_submit last_dram_start device_done host_done sectors ring_rejects (ns)
+				static std::ofstream breakdown_file(logging_file_path + "_write_breakdown", std::ofstream::out);
+				auto t = gDbgWriteTrace.find(cqe->Command_Identifier);
+				if (t != gDbgWriteTrace.end())
+				{
+					breakdown_file << request->Arrival_time << " " << request->Enqueue_time << " " << t->second.Init << " " << t->second.Data_arrived << " "
+						<< t->second.Last_dram_submit << " " << t->second.Last_dram_start << " " << t->second.Device_done << " " << Simulator->Time() << " "
+						<< request->LBA_count << " " << t->second.Ring_rejects << "\n";
+					gDbgWriteTrace.erase(t);
+				}
+				else breakdown_file << "MISSING " << cqe->Command_Identifier << "\n";
+			}
+#endif
 
 		}
 

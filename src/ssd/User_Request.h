@@ -34,6 +34,10 @@ namespace SSD_Components
 		void* Data;
 
 		bool bNeedERSSuspensionOff;
+#if (DBG_BUFFER_STATS)
+		sim_time_type Dbg_data_arrived = 0, Dbg_last_dram_submit = 0, Dbg_last_dram_start = 0;
+		unsigned int Dbg_ring_rejects = 0;
+#endif
 		
 	private:
 		static unsigned int lastId;

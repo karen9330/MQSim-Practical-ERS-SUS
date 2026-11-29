@@ -45,6 +45,16 @@ namespace SSD_Components
 			bool use_copyback, double rho, unsigned int max_ongoing_gc_reqs_per_plane,
 			bool dynamic_wearleveling_enabled, bool static_wearleveling_enabled, unsigned int static_wearleveling_threshold, int seed);
 		void Setup_triggers();
+#if (DBG_STALL_COUNTERS)
+		static void Dbg_dump(bool final);
+		static void Dbg_plane_snapshot(const char* tag);
+		static void Dbg_gc_started(const NVM::FlashMemory::Physical_Page_Address& block_address, unsigned int valid_pages);
+		static void Dbg_gc_erased(const NVM::FlashMemory::Physical_Page_Address& block_address);
+		static void Dbg_gc_report();
+#if (DBG_BUFFER_STATS)
+		static void Dbg_window(bool final);
+#endif//Prints the stall diagnostics; with final=false at most once every 20 simulated seconds
+#endif
 		void Start_simulation();
 		void Validate_simulation_config();
 		void Execute_simulator_event(MQSimEngine::Sim_Event*);

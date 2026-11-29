@@ -417,6 +417,9 @@ void SSD_Device::Perform_preconditioning(std::vector<Utils::Workload_Statistics*
 		PRINT_MESSAGE("SSD Device preconditioning started .........");
 		this->Firmware->Perform_precondition(workload_stats);
 		this->Cache_manager->Do_warmup(workload_stats);
+#if (DBG_STALL_COUNTERS)
+		Dbg_plane_snapshot("INIT");
+#endif
 		time_t end_time = time(0);
 		uint64_t duration = (uint64_t)difftime(end_time, start_time);
 		PRINT_MESSAGE("Finished preconditioning. Duration of preconditioning: " << duration / 3600 << ":" << (duration % 3600) / 60 << ":" << ((duration % 3600) % 60));

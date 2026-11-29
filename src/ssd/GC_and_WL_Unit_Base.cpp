@@ -1,6 +1,15 @@
 #include <assert.h>
 #include "GC_and_WL_Unit_Base.h"
+#include "Stats.h"
+#include "../sim/Dbg_Buffer_Stats.h"
 
+
+#if (DBG_STALL_COUNTERS)
+#include <map>
+#include <vector>
+#include <algorithm>
+#include <cmath>
+#endif
 
 namespace SSD_Components
 {
@@ -36,6 +45,135 @@ namespace SSD_Components
 				for (unsigned int nPlaneIter = 0; nPlaneIter < plane_no_per_die; nPlaneIter++)
 					DebugMinFreeBlockCount[nCHIter][nChipIter][nPlaneIter] = 0xFFFFFFFF;
 	}
+
+#if (DBG_STALL_COUNTERS)
+	void GC_and_WL_Unit_Base::Dbg_dump(bool final)
+	{
+		static sim_time_type next_dump = 0;
+		if (!final)
+		{
+			if (Simulator->Time() < next_dump)
+				return;
+			next_dump = Simulator->Time() + 20 * (sim_time_type)ONE_SECOND;
+		}
+		size_t planes_low = 0, planes_gc_full = 0, ongoing_sum = 0, min_pool = (size_t)-1, max_ongoing = 0;
+		for (unsigned int ch = 0; ch < _my_instance->channel_count; ch++)
+			for (unsigned int cp = 0; cp < _my_instance->chip_no_per_channel; cp++)
+				for (unsigned int d = 0; d < _my_instance->die_no_per_chip; d++)
+					for (unsigned int pl = 0; pl < _my_instance->plane_no_per_die; pl++)
+					{
+						PlaneBookKeepingType* p = &(_my_instance->block_manager->plane_manager[ch][cp][d][pl]);
+						size_t pool = p->Free_block_pool.size(), ongoing = p->Ongoing_erase_operations.size();
+						ongoing_sum += ongoing;
+						if (pool < min_pool) min_pool = pool;
+						if (ongoing > max_ongoing) max_ongoing = ongoing;
+						if (pool < _my_instance->max_ongoing_gc_reqs_per_plane) planes_low++;
+						if (ongoing >= _my_instance->max_ongoing_gc_reqs_per_plane) planes_gc_full++;
+						if (final && (pool < _my_instance->max_ongoing_gc_reqs_per_plane || ongoing > 0))
+							std::cout << "DBG_PLANE ch " << ch << " chip " << cp << " plane " << pl << " free_blocks " << pool << " ongoing_gc " << ongoing
+								<< " valid " << p->Valid_pages_count << " invalid " << p->Invalid_pages_count << " free_pages " << p->Free_pages_count << std::endl;
+					}
+		std::cout << (final ? "DBG_FINAL" : "DBG_STALL") << " t_s " << Simulator->Time() / 1000000000ULL
+			<< " gc_postponed " << gnDbgGCPostponed << " gc_resumed " << gnDbgGCResumed << " ongoing_gc_sum " << ongoing_sum << " max " << max_ongoing
+			<< " planes_gc_full " << planes_gc_full << " planes_low_pool " << planes_low << " min_pool " << min_pool
+			<< " parked_w " << gnDbgParkedWrite << " parked_r " << gnDbgParkedRead << " deleted_w " << gnDbgDeletedWrite << " deleted_r " << gnDbgDeletedRead
+			<< " deleted_w_sectors " << gnDbgDeletedWriteSectors << " overfull_waiting " << gnDbgOverfullWaiting
+			<< " bp_depth " << gnDbgBackPressureDepth << " bp_limit " << gnDbgBackPressureLimit << std::endl;
+	}
+#endif
+
+#if (DBG_STALL_COUNTERS)
+	static std::map<uint64_t, std::pair<sim_time_type, unsigned int>> sDbgGcStart;//block key -> (GC start time, valid pages to move)
+	static std::vector<sim_time_type> sDbgGcLatency;//GC start -> erase completion (ns)
+	static std::vector<unsigned int> sDbgGcValid;//valid pages of each victim at GC start
+	static sim_time_type sDbgFirstGc = INVALID_TIME;
+	static size_t sDbgUntrackedErases = 0;
+	static uint64_t dbg_block_key(const NVM::FlashMemory::Physical_Page_Address& a)
+	{
+		return ((((uint64_t)a.ChannelID * 64 + a.ChipID) * 8 + a.DieID) * 64 + a.PlaneID) * 65536 + a.BlockID;
+	}
+	void GC_and_WL_Unit_Base::Dbg_gc_started(const NVM::FlashMemory::Physical_Page_Address& block_address, unsigned int valid_pages)
+	{
+		if (sDbgFirstGc == INVALID_TIME) sDbgFirstGc = Simulator->Time();
+#if (DBG_BUFFER_STATS)
+		gnDbgGCStarted++;
+#endif
+		sDbgGcStart[dbg_block_key(block_address)] = std::make_pair(Simulator->Time(), valid_pages);
+	}
+	void GC_and_WL_Unit_Base::Dbg_gc_erased(const NVM::FlashMemory::Physical_Page_Address& block_address)
+	{
+		auto it = sDbgGcStart.find(dbg_block_key(block_address));
+		if (it == sDbgGcStart.end()) { sDbgUntrackedErases++; return; }
+		sDbgGcLatency.push_back(Simulator->Time() - it->second.first);
+		sDbgGcValid.push_back(it->second.second);
+		sDbgGcStart.erase(it);
+	}
+	void GC_and_WL_Unit_Base::Dbg_plane_snapshot(const char* tag)
+	{
+		double sv = 0, si = 0, sf = 0, sb = 0; size_t n = 0, minb = (size_t)-1, maxb = 0;
+		for (unsigned int ch = 0; ch < _my_instance->channel_count; ch++)
+			for (unsigned int cp = 0; cp < _my_instance->chip_no_per_channel; cp++)
+				for (unsigned int d = 0; d < _my_instance->die_no_per_chip; d++)
+					for (unsigned int pl = 0; pl < _my_instance->plane_no_per_die; pl++)
+					{
+						PlaneBookKeepingType* p = &(_my_instance->block_manager->plane_manager[ch][cp][d][pl]);
+						size_t fb = p->Free_block_pool.size();
+						std::cout << "DBG_PLANE_" << tag << " ch " << ch << " chip " << cp << " plane " << pl << " valid " << p->Valid_pages_count << " invalid " << p->Invalid_pages_count
+							<< " free_pages " << p->Free_pages_count << " free_blocks " << fb << std::endl;
+						sv += p->Valid_pages_count; si += p->Invalid_pages_count; sf += p->Free_pages_count; sb += fb; n++;
+						if (fb < minb) minb = fb; if (fb > maxb) maxb = fb;
+					}
+		std::cout << "DBG_PLANES_" << tag << " t_ns " << Simulator->Time() << " planes " << n << " mean_valid " << sv / n << " mean_invalid " << si / n << " mean_free_pages " << sf / n
+			<< " free_blocks mean " << sb / n << " min " << minb << " max " << maxb << std::endl;
+	}
+#if (DBG_BUFFER_STATS)
+	void GC_and_WL_Unit_Base::Dbg_window(bool final)
+	{
+		size_t fb_min = (size_t)-1; double fb_sum = 0; size_t n = 0, ongoing = 0;
+		for (unsigned int ch = 0; ch < _my_instance->channel_count; ch++)
+			for (unsigned int cp = 0; cp < _my_instance->chip_no_per_channel; cp++)
+				for (unsigned int d = 0; d < _my_instance->die_no_per_chip; d++)
+					for (unsigned int pl = 0; pl < _my_instance->plane_no_per_die; pl++)
+					{
+						PlaneBookKeepingType* p = &(_my_instance->block_manager->plane_manager[ch][cp][d][pl]);
+						size_t fb = p->Free_block_pool.size(); fb_sum += fb; n++; if (fb < fb_min) fb_min = fb;
+						ongoing += p->Ongoing_erase_operations.size();
+					}
+		long double bp_area, ring_area; size_t bp_wmax; unsigned int ring_wmax; sim_time_type bp_lim, pend;
+		Dbg_buffer_cumulative(bp_area, bp_wmax, ring_area, ring_wmax, bp_lim, pend);
+		std::cout << (final ? "DBG_WIN_FINAL" : "DBG_WIN") << " t_ns " << Simulator->Time()
+			<< " host_write_pages " << gnDbgHostWritePages << " coalesce_cache_hit " << gnDbgCoalesceCacheHit << " coalesce_ring_dup " << gnDbgCoalesceRingDup
+			<< " flushed_pages " << gnDbgFlushedWritePages << " evicted_pages " << gnDbgEvictWritePages << " user_prog_done " << gnDbgCompletedWritePages
+			<< " gc_write_done " << gnDbgGCWritePagesDone << " gc_started " << gnDbgGCStarted << " gc_exec " << Stats::Total_gc_executions
+			<< " prog_cmd " << Stats::IssuedProgramCMD << " mp_prog_cmd " << Stats::IssuedMultiplaneProgramCMD
+			<< " erase_cmd " << Stats::IssuedEraseCMD << " mp_erase_cmd " << Stats::IssuedMultiplaneEraseCMD
+			<< " gc_postponed " << gnDbgGCPostponed << " gc_resumed " << gnDbgGCResumed << " ongoing_gc " << ongoing
+			<< " free_blocks_min " << fb_min << " free_blocks_mean " << fb_sum / n << " leaked_sectors " << gnDbgDeletedWriteSectors
+			<< " parked_w " << gnDbgParkedWrite << " redispatched " << gnDbgRedispatchedWrite << " overfull_waiting " << gnDbgOverfullWaiting
+			<< " bp_area " << (double)bp_area << " bp_window_max " << bp_wmax << " bp_at_limit_ns " << bp_lim << " flush_pending_ns " << pend
+			<< " ring_area " << (double)ring_area << " ring_window_max " << ring_wmax
+			<< " ring_reject_pages " << gnDbgRingRejectTr << " ring_blocked_requests " << gnDbgRingBlockedReq << std::endl;
+	}
+#endif
+	void GC_and_WL_Unit_Base::Dbg_gc_report()
+	{
+		std::vector<sim_time_type> l(sDbgGcLatency); std::sort(l.begin(), l.end());
+		std::vector<unsigned int> v(sDbgGcValid); std::sort(v.begin(), v.end());
+		auto q = [](size_t n, double f) { return n ? std::min(n - 1, (size_t)std::ceil(f * n) - (f * n > 0 ? 1 : 0)) : 0; };
+		double sl = 0, svl = 0; for (auto x : l) sl += x; for (auto x : v) svl += x;
+		std::cout << "DBG_GC completed " << l.size() << " still_open " << sDbgGcStart.size() << " untracked_erases " << sDbgUntrackedErases
+			<< " first_gc_ns " << (sDbgFirstGc == INVALID_TIME ? 0 : sDbgFirstGc) << std::endl;
+		if (l.size())
+		{
+			std::cout << "DBG_GC latency_us mean " << sl / l.size() / 1000 << " p50 " << l[q(l.size(), .5)] / 1000 << " p99 " << l[q(l.size(), .99)] / 1000
+				<< " p99.9 " << l[q(l.size(), .999)] / 1000 << " max " << l.back() / 1000 << std::endl;
+			std::cout << "DBG_GC victim_valid_pages mean " << svl / v.size() << " p10 " << v[q(v.size(), .1)] << " p50 " << v[q(v.size(), .5)] << " p90 " << v[q(v.size(), .9)]
+				<< " max " << v.back() << " total_migrated_pages " << (size_t)svl << std::endl;
+			size_t h[13] = { 0 }; for (auto x : v) h[std::min<size_t>(12, x / 64)]++;
+			std::cout << "DBG_GC victim_valid_hist(64-page bins)"; for (int i = 0; i < 13; i++) std::cout << " " << i * 64 << ":" << h[i]; std::cout << std::endl;
+		}
+	}
+#endif
 
 	void GC_and_WL_Unit_Base::Setup_triggers()
 	{
@@ -104,6 +242,9 @@ namespace SSD_Components
 							}
 						}
 					}
+#if (DBG_STALL_COUNTERS)
+					gnDbgGCResumed++;
+#endif
 					block->Erase_transaction = gc_wl_erase_tr;
 					_my_instance->tsu->Schedule();
 				}
@@ -159,6 +300,10 @@ namespace SSD_Components
 			break;
 		}
 		case Transaction_Type::WRITE:
+#if (DBG_BUFFER_STATS)
+			gnDbgGCWritePagesDone++;
+			DBG_WINDOW_CHECK();
+#endif
 			if (pbke->Blocks[((NVM_Transaction_Flash_WR*)transaction)->RelatedErase->Address.BlockID].Holds_mapping_data)
 			{
 				_my_instance->address_mapping_unit->Remove_barrier_for_accessing_mvpn(transaction->Stream_id, (MVPN_type)transaction->LPA);
@@ -172,6 +317,9 @@ namespace SSD_Components
 			pbke->Blocks[((NVM_Transaction_Flash_WR*)transaction)->RelatedErase->Address.BlockID].Erase_transaction->Page_movement_activities.remove((NVM_Transaction_Flash_WR*)transaction);
 			break;
 		case Transaction_Type::ERASE:
+#if (DBG_STALL_COUNTERS)
+			Dbg_gc_erased(transaction->Address);
+#endif
 			pbke->Ongoing_erase_operations.erase(pbke->Ongoing_erase_operations.find(transaction->Address.BlockID));
 			_my_instance->block_manager->Add_erased_block_to_pool(transaction->Address);
 			_my_instance->block_manager->GC_WL_finished(transaction->Address);
@@ -337,3 +485,15 @@ namespace SSD_Components
 		}
 	}
 }
+
+#if (DBG_STALL_COUNTERS)
+void Dbg_stall_dump(bool final) { SSD_Components::GC_and_WL_Unit_Base::Dbg_dump(final); }
+#endif
+#if (DBG_STALL_COUNTERS)
+void Dbg_plane_snapshot(const char* tag) { SSD_Components::GC_and_WL_Unit_Base::Dbg_plane_snapshot(tag); }
+void Dbg_gc_report() { SSD_Components::GC_and_WL_Unit_Base::Dbg_gc_report(); }
+#endif
+#if (DBG_BUFFER_STATS)
+void Dbg_window_report() { gDbgNextWindow += DBG_WINDOW_NS; SSD_Components::GC_and_WL_Unit_Base::Dbg_window(false); }
+void Dbg_window_final() { SSD_Components::GC_and_WL_Unit_Base::Dbg_window(true); }
+#endif

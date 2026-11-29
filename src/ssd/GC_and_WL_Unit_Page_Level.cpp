@@ -40,6 +40,9 @@ namespace SSD_Components
 
 	void GC_and_WL_Unit_Page_Level::Check_gc_required(const unsigned int free_block_pool_size, const NVM::FlashMemory::Physical_Page_Address& plane_address)
 	{
+#if (DBG_STALL_COUNTERS)
+		Dbg_stall_dump(false);
+#endif
 		if (free_block_pool_size < block_pool_gc_threshold)
 		{
 			flash_block_ID_type gc_candidate_block_id = block_manager->Get_coldest_block_id(plane_address);
@@ -133,6 +136,9 @@ namespace SSD_Components
 			//Run the state machine to protect against race condition
 			block_manager->GC_WL_started(gc_candidate_address);
 			pbke->Ongoing_erase_operations.insert(gc_candidate_block_id);
+#if (DBG_STALL_COUNTERS)
+			Dbg_gc_started(gc_candidate_address, block->Current_page_write_index - block->Invalid_page_count);
+#endif
 			address_mapping_unit->Set_barrier_for_accessing_physical_block(gc_candidate_address);//Lock the block, so no user request can intervene while the GC is progressing
 			if (block_manager->Can_execute_gc_wl(gc_candidate_address))//If there are ongoing requests targeting the candidate block, the gc execution should be postponed
 			{
@@ -179,6 +185,9 @@ namespace SSD_Components
 			}
 			else
 			{
+#if (DBG_STALL_COUNTERS)
+				gnDbgGCPostponed++;
+#endif
 //				std::cout << gc_candidate_address.ChannelID << " : " << gc_candidate_address.ChipID << " : " << gc_candidate_address.BlockID << std::endl;
 			}
 		}

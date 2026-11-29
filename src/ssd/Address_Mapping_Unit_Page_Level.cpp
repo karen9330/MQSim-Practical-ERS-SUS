@@ -3,6 +3,7 @@
 #include <stdexcept>
 
 #include "Address_Mapping_Unit_Page_Level.h"
+#include "../sim/Dbg_Buffer_Stats.h"
 #include "Stats.h"
 #include "../utils/Logical_Address_Partitioning_Unit.h"
 
@@ -1896,6 +1897,9 @@ namespace SSD_Components
 		auto read_tr = domains[stream_id]->Read_transactions_behind_LPA_barrier.find(lpa);
 		while (read_tr != domains[stream_id]->Read_transactions_behind_LPA_barrier.end())
 		{
+#if (DBG_STALL_COUNTERS)
+			gnDbgDeletedRead++;
+#endif
 			handle_transaction_serviced_signal_from_PHY((*read_tr).second);
 			delete (*read_tr).second;
 			domains[stream_id]->Read_transactions_behind_LPA_barrier.erase(read_tr);
@@ -1903,9 +1907,46 @@ namespace SSD_Components
 		}
 
 		//If there are write requests waiting behind the barrier, then MQSim assumes they can be serviced with the actual page data that is accessed during GC execution. This may not be 100% true for all write requests, but, to avoid more complexity in the simulation, we accept this assumption.
+#if (FIX_BARRIER_WRITE_REDISPATCH)
+		//The parked writes carry new user data, so they cannot be served by the GC copy: re-translate and submit them now that the LPA is
+		//unlocked. They are then programmed and reported to the data cache like any other write (releasing its back-pressure budget and slot).
+		//Writes to the same LPA are re-dispatched in their arrival order (multimap keeps insertion order for equal keys).
+		std::list<NVM_Transaction_Flash*> parked_writes;
+		for (auto w = domains[stream_id]->Write_transactions_behind_LPA_barrier.find(lpa);
+			w != domains[stream_id]->Write_transactions_behind_LPA_barrier.end() && (*w).first == lpa; )
+		{
+			parked_writes.push_back((*w).second);
+			domains[stream_id]->Write_transactions_behind_LPA_barrier.erase(w++);
+		}
+		if (parked_writes.size() > 0)
+		{
+			ftl->TSU->Prepare_for_transaction_submit();
+			for (auto& tr : parked_writes)
+			{
+#if (DBG_BUFFER_STATS)
+				gnDbgRedispatchedWrite++;
+#endif
+				if (translate_lpa_to_ppa(stream_id, tr))
+				{
+					ftl->TSU->Submit_transaction(tr);
+					if (((NVM_Transaction_Flash_WR*)tr)->RelatedRead != NULL)
+						ftl->TSU->Submit_transaction(((NVM_Transaction_Flash_WR*)tr)->RelatedRead);
+				}
+				else
+					mange_unsuccessful_translation(tr);
+			}
+			ftl->TSU->Schedule();
+		}
+		auto write_tr = domains[stream_id]->Write_transactions_behind_LPA_barrier.end();
+#else
 		auto write_tr = domains[stream_id]->Write_transactions_behind_LPA_barrier.find(lpa);
+#endif
 		while (write_tr != domains[stream_id]->Write_transactions_behind_LPA_barrier.end())
 		{
+#if (DBG_STALL_COUNTERS)
+			gnDbgDeletedWrite++;
+			gnDbgDeletedWriteSectors += (*write_tr).second->Data_and_metadata_size_in_byte / SECTOR_SIZE_IN_BYTE;
+#endif
 			handle_transaction_serviced_signal_from_PHY((*write_tr).second);
 			delete (*write_tr).second;
 			domains[stream_id]->Write_transactions_behind_LPA_barrier.erase(write_tr);
@@ -1981,6 +2022,9 @@ namespace SSD_Components
 	inline void Address_Mapping_Unit_Page_Level::manage_user_transaction_facing_barrier(NVM_Transaction_Flash* transaction)
 	{
 		std::pair<LPA_type, NVM_Transaction_Flash*> entry(transaction->LPA, transaction);
+#if (DBG_STALL_COUNTERS)
+		if (transaction->Type == Transaction_Type::READ) gnDbgParkedRead++; else gnDbgParkedWrite++;
+#endif
 		if (transaction->Type == Transaction_Type::READ)
 			domains[transaction->Stream_id]->Read_transactions_behind_LPA_barrier.insert(entry);
 		else
@@ -1997,6 +2041,9 @@ namespace SSD_Components
 	{
 		//Currently, the only unsuccessfull translation would be for program translations that are accessing a plane that is running out of free pages
 		Write_transactions_for_overfull_planes[transaction->Address.ChannelID][transaction->Address.ChipID][transaction->Address.DieID][transaction->Address.PlaneID].insert((NVM_Transaction_Flash_WR*)transaction);
+#if (DBG_STALL_COUNTERS)
+		gnDbgOverfullWaiting++;
+#endif
 	}
 	void Address_Mapping_Unit_Page_Level::Start_servicing_writes_for_overfull_plane(const NVM::FlashMemory::Physical_Page_Address plane_address)
 	{
@@ -2012,6 +2059,9 @@ namespace SSD_Components
 				if ((*program)->RelatedRead != NULL)
 					ftl->TSU->Submit_transaction((*program)->RelatedRead);
 				waiting_write_list.erase(program++);
+#if (DBG_STALL_COUNTERS)
+				gnDbgOverfullWaiting--;
+#endif
 			}
 			else
 				break;

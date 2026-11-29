@@ -4,6 +4,7 @@
 #include "NVM_Transaction_Flash_RD.h"
 #include "NVM_Transaction_Flash_WR.h"
 #include "FTL.h"
+#include "../sim/Dbg_Buffer_Stats.h"
 
 #include <assert.h>
 
@@ -283,6 +284,15 @@ namespace SSD_Components
 							user_request->Sectors_serviced_from_cache += count_sector_no_from_status_bitmap(tr->read_sectors_bitmap);
 							user_request->Transaction_list.erase(it++);//the ++ operation should happen here, otherwise the iterator will be part of the list after erasing it from the list
 						}
+#if (FIX_PARTIAL_READ_CHECK)
+						else if ( (false == static_cast<FTL*>(nvm_firmware)->Address_Mapping_Unit->Check_L2P_exists(tr->Stream_id, tr->LPA)) ||
+							(true == static_cast<FTL*>(nvm_firmware)->Address_Mapping_Unit->Check_LPA_locked(tr->Stream_id, tr->LPA)) )
+						{
+							gnPartialReadCheckCount++;
+							user_request->Sectors_serviced_from_cache += count_sector_no_from_status_bitmap(tr->read_sectors_bitmap);
+							user_request->Transaction_list.erase(it++);
+						}
+#endif
 						else if (available_sectors_bitmap != 0)
 						{
 							user_request->Sectors_serviced_from_cache += count_sector_no_from_status_bitmap(available_sectors_bitmap);
@@ -333,6 +343,10 @@ namespace SSD_Components
 				case Caching_Mode::WRITE_CACHE://The data cache manger unit performs like a destage buffer
 				case Caching_Mode::WRITE_READ_CACHE:
 				{
+#if (DBG_BUFFER_STATS)
+					gnDbgHostWritePages += user_request->Transaction_list.size();
+					DBG_WINDOW_CHECK();
+#endif
 					write_to_destage_buffer(user_request);
 
 					int queue_id = user_request->Stream_id;
@@ -388,6 +402,9 @@ namespace SSD_Components
 				per_stream_cache[tr->Stream_id]->Update_data(tr->Stream_id, tr->LPA, content, timestamp, tr->write_sectors_bitmap | slot.State_bitmap_of_existing_sectors);
 
 				dram_write_size_in_sectors += count_sector_no_from_status_bitmap(tr->write_sectors_bitmap);
+#if (DBG_BUFFER_STATS)
+				gnDbgCoalesceCacheHit++;
+#endif
 				user_request->Transaction_list.erase(it++);
 			}
 			else//the logical address is not in the cache
@@ -413,6 +430,10 @@ namespace SSD_Components
 				//Queue is full!(Actually, one is free. but just leave it for ease of imp-)
 				if (chip_buffer->next_transaction == (chip_buffer->next_insertion + 1) % chip_buffer_size)
 				{
+#if (DBG_BUFFER_STATS)
+					gnDbgRingRejectTr++;
+					if (user_request->Dbg_ring_rejects++ == 0) gnDbgRingBlockedReq++;
+#endif
 					it++;
 					continue;
 				}
@@ -423,12 +444,41 @@ namespace SSD_Components
 				chip_buffer->next_insertion = (chip_buffer->next_insertion + 1) % chip_buffer_size;
 
 				LPAs[target_chip_offset].insert(tr->LPA);
+#if (DBG_BUFFER_STATS)
+				Dbg_ring_update((unsigned int)target_chip_offset, chip_buffer->n_entries, (unsigned int)(chip_buffer_size - 1));
+#endif
 
 				if (!(chip_buffer->next_insertion % n_planes_per_chip))
 				{
 					this->flush_order.push(target_chip_offset);
 				}
 			}
+#if (DBG_BUFFER_STATS)
+			else
+				gnDbgCoalesceRingDup++;
+#endif
+#if (FIX_CHIP_BUFFER_MERGE)
+			else//the LPA is already waiting in the chip buffer, merge the sectors of this write into the buffered one
+			{
+				for (size_t i = chip_buffer->next_transaction; i != chip_buffer->next_insertion; i = (i + 1) % chip_buffer_size)
+				{
+					NVM_Transaction_Flash_WR *buffered_tr = chip_buffer->buf[i];
+					if (buffered_tr->LPA != tr->LPA)
+						continue;
+
+					if ((buffered_tr->write_sectors_bitmap | tr->write_sectors_bitmap) != buffered_tr->write_sectors_bitmap)
+						gnChipBufferMergeCount++;
+					buffered_tr->write_sectors_bitmap |= tr->write_sectors_bitmap;
+					buffered_tr->Data_and_metadata_size_in_byte = count_sector_no_from_status_bitmap(buffered_tr->write_sectors_bitmap) * SECTOR_SIZE_IN_BYTE;//must match the bitmap, it is used to release the back pressure buffer
+					if (tr->DataTimeStamp > buffered_tr->DataTimeStamp)
+					{
+						buffered_tr->DataTimeStamp = tr->DataTimeStamp;
+						buffered_tr->Content = tr->Content;
+					}
+					break;
+				}
+			}
+#endif
 
 			dram_write_size_in_sectors += count_sector_no_from_status_bitmap(tr -> write_sectors_bitmap);
 			user_request -> Transaction_list.erase(it++);
@@ -454,6 +504,10 @@ namespace SSD_Components
 				target_chip_buffer->buf[target_chip_buffer->next_transaction] = nullptr;
 				target_chip_buffer -> next_transaction = (target_chip_buffer -> next_transaction + 1) % chip_buffer_size;
 				target_chip_buffer -> n_entries--;
+#if (DBG_BUFFER_STATS)
+				Dbg_ring_update((unsigned int)flush_order.front(), target_chip_buffer->n_entries, (unsigned int)(chip_buffer_size - 1));
+				gnDbgFlushedWritePages++;
+#endif
 
 				LPAs[flush_order.front()].erase(tr->LPA);
 
@@ -467,6 +521,9 @@ namespace SSD_Components
 							tr->Stream_id, count_sector_no_from_status_bitmap(evicted_slot.State_bitmap_of_existing_sectors) * SECTOR_SIZE_IN_BYTE,
 							evicted_slot.LPA, NULL, evicted_slot.Content, evicted_slot.State_bitmap_of_existing_sectors, evicted_slot.Timestamp));
 						cache_eviction_read_size_in_sectors += count_sector_no_from_status_bitmap(evicted_slot.State_bitmap_of_existing_sectors);
+#if (DBG_BUFFER_STATS)
+						gnDbgEvictWritePages++;
+#endif
 						//DEBUG2("Evicting page" << evicted_slot.LPA << " from write buffer ")
 					}
 				}
@@ -486,6 +543,10 @@ namespace SSD_Components
 
 		user_request->Sectors_serviced_from_cache += dram_write_size_in_sectors;//This is very important update. It is used to decide when all data sectors of a user request are serviced
 		back_pressure_buffer_depth[queue_id] += cache_eviction_read_size_in_sectors;
+#if (DBG_STALL_COUNTERS)
+		gnDbgBackPressureDepth = back_pressure_buffer_depth[queue_id];
+		gnDbgBackPressureLimit = back_pressure_buffer_max_depth;
+#endif
 		if (flash_written_back_write_size_in_sectors > 0)
 		{
 			gnCurrentUserWriteIssueCount += (flash_written_back_write_size_in_sectors / 8);
@@ -508,6 +569,9 @@ namespace SSD_Components
 			write_transfer_info->Related_request = user_request;
 			write_transfer_info->next_event_type = Data_Cache_Simulation_Event_Type::MEMORY_WRITE_FOR_USERIO_FINISHED;
 			write_transfer_info->Stream_id = user_request->Stream_id;
+#if (DBG_BUFFER_STATS)
+			user_request->Dbg_last_dram_submit = Simulator->Time();
+#endif
 			service_dram_access_request(write_transfer_info);
 		}
 
@@ -518,6 +582,14 @@ namespace SSD_Components
 		}
 
 		back_pressure_buffer_depth[queue_id] += flash_written_back_write_size_in_sectors;
+#if (DBG_STALL_COUNTERS)
+		gnDbgBackPressureDepth = back_pressure_buffer_depth[queue_id];
+		gnDbgBackPressureLimit = back_pressure_buffer_max_depth;
+#endif
+#if (DBG_BUFFER_STATS)
+		Dbg_bp_update(back_pressure_buffer_depth[queue_id], back_pressure_buffer_max_depth, gnDbgDeletedWriteSectors);
+		Dbg_bp_flush_pending(!flush_order.empty());
+#endif
 
 		if (Simulator->Time() > next_bloom_filter_reset_milestone)//Reset control data structures used for hot/cold separation 
 		{
@@ -634,6 +706,14 @@ namespace SSD_Components
 
 					assert(((Data_Cache_Manager_Flash_Advanced*)_my_instance)->back_pressure_buffer_depth[sharing_id] > 0);
 					((Data_Cache_Manager_Flash_Advanced*)_my_instance)->back_pressure_buffer_depth[sharing_id] -= transaction->Data_and_metadata_size_in_byte / SECTOR_SIZE_IN_BYTE + (transaction->Data_and_metadata_size_in_byte % SECTOR_SIZE_IN_BYTE == 0 ? 0 : 1);
+#if (DBG_STALL_COUNTERS)
+					gnDbgBackPressureDepth = ((Data_Cache_Manager_Flash_Advanced*)_my_instance)->back_pressure_buffer_depth[sharing_id];
+					gnDbgBackPressureLimit = ((Data_Cache_Manager_Flash_Advanced*)_my_instance)->back_pressure_buffer_max_depth;
+#endif
+#if (DBG_BUFFER_STATS)
+					gnDbgCompletedWritePages++;
+					Dbg_bp_update(((Data_Cache_Manager_Flash_Advanced*)_my_instance)->back_pressure_buffer_depth[sharing_id], ((Data_Cache_Manager_Flash_Advanced*)_my_instance)->back_pressure_buffer_max_depth, gnDbgDeletedWriteSectors);
+#endif
 					
 					if (((Data_Cache_Manager_Flash_Advanced*)_my_instance)->per_stream_cache[transaction->Stream_id]->Exists(transaction->Stream_id, ((NVM_Transaction_Flash_WR*)transaction)->LPA))
 					{
@@ -708,6 +788,10 @@ namespace SSD_Components
 				this, request_info, static_cast<int>(request_info->next_event_type));
 			memory_channel_is_busy = true;
 			dram_execution_list_turn = request_info->Stream_id;
+#if (DBG_BUFFER_STATS)
+			if (request_info->next_event_type == Data_Cache_Simulation_Event_Type::MEMORY_WRITE_FOR_USERIO_FINISHED)
+				((User_Request*)request_info->Related_request)->Dbg_last_dram_start = Simulator->Time();
+#endif
 		}
 	}
 
@@ -744,6 +828,10 @@ namespace SSD_Components
 					dram_burst_transfer_time_ddr, dram_tRCD, dram_tCL, dram_tRP),
 					this, transfer_info, static_cast<int>(transfer_info->next_event_type));
 				memory_channel_is_busy = true;
+#if (DBG_BUFFER_STATS)
+				if (transfer_info->next_event_type == Data_Cache_Simulation_Event_Type::MEMORY_WRITE_FOR_USERIO_FINISHED)
+					((User_Request*)transfer_info->Related_request)->Dbg_last_dram_start = Simulator->Time();
+#endif
 			}
 		}
 		else
@@ -760,6 +848,10 @@ namespace SSD_Components
 						dram_burst_transfer_time_ddr, dram_tRCD, dram_tCL, dram_tRP),
 						this, transfer_info, static_cast<int>(transfer_info->next_event_type));
 					memory_channel_is_busy = true;
+#if (DBG_BUFFER_STATS)
+					if (transfer_info->next_event_type == Data_Cache_Simulation_Event_Type::MEMORY_WRITE_FOR_USERIO_FINISHED)
+						((User_Request*)transfer_info->Related_request)->Dbg_last_dram_start = Simulator->Time();
+#endif
 					break;
 				}
 			}
