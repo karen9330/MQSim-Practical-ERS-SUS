@@ -453,13 +453,14 @@ namespace SSD_Components
 					this->flush_order.push(target_chip_offset);
 				}
 			}
+#if (DBG_BUFFER_STATS || FIX_CHIP_BUFFER_MERGE)
+			else//the LPA is already waiting in the chip buffer
+			{
 #if (DBG_BUFFER_STATS)
-			else
 				gnDbgCoalesceRingDup++;
 #endif
 #if (FIX_CHIP_BUFFER_MERGE)
-			else//the LPA is already waiting in the chip buffer, merge the sectors of this write into the buffered one
-			{
+				//merge the sectors of this write into the buffered one
 				for (size_t i = chip_buffer->next_transaction; i != chip_buffer->next_insertion; i = (i + 1) % chip_buffer_size)
 				{
 					NVM_Transaction_Flash_WR *buffered_tr = chip_buffer->buf[i];
@@ -477,6 +478,7 @@ namespace SSD_Components
 					}
 					break;
 				}
+#endif
 			}
 #endif
 

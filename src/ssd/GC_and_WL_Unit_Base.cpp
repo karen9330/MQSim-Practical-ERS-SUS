@@ -203,7 +203,11 @@ namespace SSD_Components
 			}
 			if (_my_instance->block_manager->Block_has_ongoing_gc_wl(transaction->Address))
 			{
-				if (_my_instance->block_manager->Can_execute_gc_wl(transaction->Address))
+				if (_my_instance->block_manager->Can_execute_gc_wl(transaction->Address)
+#if (FIX_GC_RESUME_SUBMIT_ERASE)
+					&& pbke->Blocks[transaction->Address.BlockID].Erase_transaction == NULL//resume a postponed GC only once
+#endif
+					)
 				{
 					NVM::FlashMemory::Physical_Page_Address gc_wl_candidate_address(transaction->Address);
 					Block_Pool_Slot_Type* block = &pbke->Blocks[transaction->Address.BlockID];
@@ -246,6 +250,9 @@ namespace SSD_Components
 					gnDbgGCResumed++;
 #endif
 					block->Erase_transaction = gc_wl_erase_tr;
+#if (FIX_GC_RESUME_SUBMIT_ERASE)
+					_my_instance->tsu->Submit_transaction(gc_wl_erase_tr);//executed by the TSU once all page movements of the block have finished
+#endif
 					_my_instance->tsu->Schedule();
 				}
 				else

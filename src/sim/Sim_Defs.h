@@ -50,6 +50,13 @@
 // to the data cache, so its back-pressure budget and cache slot are never released. When true, such writes are re-translated
 // and submitted after the unlock, so they are programmed and complete through the normal path.
 #define FIX_BARRIER_WRITE_REDISPATCH (false)
+// A user read parked behind a GC barrier is deleted on unlock in the original code without completing its user request (lost read).
+// When true, such reads are re-translated (to the page's new location) and submitted, so they complete through the normal path.
+#define FIX_BARRIER_READ_REDISPATCH (false)
+// A GC that was postponed (user I/O still active on the victim) is resumed later in GC_and_WL_Unit_Base, but the original code never
+// submits its erase, so the block stays in Ongoing_erase_operations forever (GC slots leak; can deadlock). When true, the erase is
+// submitted on resume, and a block whose GC was already resumed is not resumed a second time.
+#define FIX_GC_RESUME_SUBMIT_ERASE (false)
 
 
 

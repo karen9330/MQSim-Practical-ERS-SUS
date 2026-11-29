@@ -31,6 +31,7 @@ extern size_t gnDbgFlushedWritePages;   // user pages flushed from chip buffers 
 extern size_t gnDbgEvictWritePages;     // dirty cache slots evicted and written to flash
 extern size_t gnDbgCompletedWritePages; // USERIO/CACHE programs reported back to the data cache
 extern size_t gnDbgRedispatchedWrite;   // FIX_BARRIER_WRITE_REDISPATCH: parked writes re-translated and submitted
+extern size_t gnDbgRedispatchedRead;    // FIX_BARRIER_READ_REDISPATCH: parked reads re-translated and submitted
 
 void Dbg_ring_update(unsigned int chip, unsigned int new_occupancy, unsigned int ring_capacity);
 void Dbg_bp_update(size_t depth, size_t limit, size_t leaked);

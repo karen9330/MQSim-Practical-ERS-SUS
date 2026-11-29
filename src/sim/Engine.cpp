@@ -33,7 +33,7 @@ size_t gnESNoProgressCount = 0;
 std::unordered_map<uint16_t, Dbg_Write_Trace> gDbgWriteTrace;
 size_t gnDbgHostWritePages = 0, gnDbgCoalesceCacheHit = 0, gnDbgCoalesceRingDup = 0, gnDbgGCWritePagesDone = 0, gnDbgGCStarted = 0;
 sim_time_type gDbgNextWindow = 0;
-size_t gnDbgRingRejectTr = 0, gnDbgRingBlockedReq = 0, gnDbgFlushedWritePages = 0, gnDbgEvictWritePages = 0, gnDbgCompletedWritePages = 0, gnDbgRedispatchedWrite = 0;
+size_t gnDbgRingRejectTr = 0, gnDbgRingBlockedReq = 0, gnDbgFlushedWritePages = 0, gnDbgEvictWritePages = 0, gnDbgCompletedWritePages = 0, gnDbgRedispatchedWrite = 0, gnDbgRedispatchedRead = 0;
 static unsigned int sDbgRingWindowMax = 0;
 static size_t sDbgBpWindowMax = 0;
 static const char* sDbgRingBucketName[DBG_RING_BUCKETS] = { "0", "1-7", "8-15", "16-63", "64-255", "256-1023", "1024..full-1", "full" };
@@ -117,7 +117,7 @@ void Dbg_buffer_report()
 	if (sDbgBp.pending) { sDbgBp.pending_time += 0; }
 	std::cout << "DBG_BUF end_t_ns " << now << " ring_reject_pages " << gnDbgRingRejectTr << " ring_blocked_requests " << gnDbgRingBlockedReq
 		<< " flushed_write_pages " << gnDbgFlushedWritePages << " evicted_write_pages " << gnDbgEvictWritePages
-		<< " completed_write_pages " << gnDbgCompletedWritePages << " redispatched_writes " << gnDbgRedispatchedWrite << std::endl;
+		<< " completed_write_pages " << gnDbgCompletedWritePages << " redispatched_writes " << gnDbgRedispatchedWrite << " redispatched_reads " << gnDbgRedispatchedRead << std::endl;
 	for (unsigned int c = 0; c < DBG_MAX_CHIP_BUFFERS; c++)
 	{
 		auto& r = sDbgRing[c];

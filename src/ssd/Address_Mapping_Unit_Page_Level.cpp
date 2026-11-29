@@ -1894,7 +1894,33 @@ namespace SSD_Components
 		domains[stream_id]->Locked_LPAs.erase(itr);
 
 		//If there are read requests waiting behind the barrier, then MQSim assumes they can be serviced with the actual page data that is accessed during GC execution
+#if (FIX_BARRIER_READ_REDISPATCH)
+		//Reading the GC copy does not complete the user request in the original code (the transaction is just deleted). Re-translate the parked
+		//reads to the page's new location and submit them, so they are serviced and reported to the data cache like any other read.
+		std::list<NVM_Transaction_Flash*> parked_reads;
+		for (auto r = domains[stream_id]->Read_transactions_behind_LPA_barrier.find(lpa);
+			r != domains[stream_id]->Read_transactions_behind_LPA_barrier.end() && (*r).first == lpa; )
+		{
+			parked_reads.push_back((*r).second);
+			domains[stream_id]->Read_transactions_behind_LPA_barrier.erase(r++);
+		}
+		if (parked_reads.size() > 0)
+		{
+			ftl->TSU->Prepare_for_transaction_submit();
+			for (auto& tr : parked_reads)
+			{
+#if (DBG_BUFFER_STATS)
+				gnDbgRedispatchedRead++;
+#endif
+				if (translate_lpa_to_ppa(stream_id, tr))
+					ftl->TSU->Submit_transaction(tr);
+			}
+			ftl->TSU->Schedule();
+		}
+		auto read_tr = domains[stream_id]->Read_transactions_behind_LPA_barrier.end();
+#else
 		auto read_tr = domains[stream_id]->Read_transactions_behind_LPA_barrier.find(lpa);
+#endif
 		while (read_tr != domains[stream_id]->Read_transactions_behind_LPA_barrier.end())
 		{
 #if (DBG_STALL_COUNTERS)
