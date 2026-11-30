@@ -1,3 +1,16 @@
 MQSim
 build/
 
+
+# Compiled simulator variants and build logs (scripts/build.sh)
+bin/
+src/sim/Sim_Defs.h.bak
+
+# Experiment outputs and converted traces (scripts live in scripts/)
+runs/
+__pycache__/
+
+# Raw SNIA traces, the paper and macOS metadata
+traces/*.bz2
+atc19-kim-shine.pdf
+.DS_Store
