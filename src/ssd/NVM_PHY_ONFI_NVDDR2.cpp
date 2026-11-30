@@ -197,6 +197,18 @@ namespace SSD_Components {
 	}
 
 	
+#if (DBG_STALL_COUNTERS)
+	// per-chip history of the last 512 commands sent / resumes (for DBG_SLOWREAD)
+	struct DbgChipCmd { sim_time_type t; char kind; unsigned int n; bool suspend_required; bool die_suspended; bool chip_has_suspend; int chip_status; };
+	static DbgChipCmd dbg_hist[16][16][512];
+	static sim_time_type dbg_last_slow[16][16];
+	static unsigned int dbg_hist_pos[16][16];
+	static void dbg_hist_push(unsigned int ch, unsigned int chip, char kind, unsigned int n, bool sr, bool ds, bool hs, int st)
+	{
+		if (ch >= 16 || chip >= 16) return;
+		dbg_hist[ch][chip][dbg_hist_pos[ch][chip]++ % 512] = { Simulator->Time(), kind, n, sr, ds, hs, st };
+	}
+#endif
 	void NVM_PHY_ONFI_NVDDR2::Send_command_to_chip(std::list<NVM_Transaction_Flash*>& transaction_list)
 	{
 		ONFI_Channel_NVDDR2* target_channel = channels[transaction_list.front()->Address.ChannelID];
@@ -212,6 +224,57 @@ namespace SSD_Components {
 
 
 		sim_time_type suspendTime = 0;
+#if (DBG_STALL_COUNTERS)
+		{
+			NVM_Transaction_Flash* f = transaction_list.front();
+			const unsigned int ch = f->Address.ChannelID, cp = f->Address.ChipID;
+			char kind = f->Type == Transaction_Type::ERASE ? 'E' : (f->Type == Transaction_Type::WRITE ? (f->Source == Transaction_Source_Type::USERIO ? 'W' : 'w') : 'r');
+			sim_time_type oldest_user_read = INVALID_TIME, oldest_enq = INVALID_TIME;
+			if (f->Type == Transaction_Type::READ)
+				for (auto t : transaction_list)
+					if (t->Source == Transaction_Source_Type::USERIO)
+					{
+						kind = 'R';
+						if (t->Issue_time < oldest_user_read) { oldest_user_read = t->Issue_time; oldest_enq = t->Dbg_tsu_enqueue_time; }
+					}
+			if (kind == 'R' && Simulator->Time() - oldest_user_read > 1000000)//every slow user read: split its wait (before the TSU queue / in the TSU queue)
+				std::cout << "DBG_SLOWSPLIT t_ns " << Simulator->Time() << " ch " << ch << " chip " << cp << " waited_us " << (Simulator->Time() - oldest_user_read) / 1000
+					<< " before_tsu_us " << (oldest_enq == INVALID_TIME ? -1 : (long long)(oldest_enq - oldest_user_read) / 1000)
+					<< " in_tsu_us " << (oldest_enq == INVALID_TIME ? -1 : (long long)(Simulator->Time() - oldest_enq) / 1000) << std::endl;
+			if (kind == 'R' && Simulator->Time() - oldest_user_read > 1000000 && ch < 16 && cp < 16)
+				gnDbgSlowReadDispatch++;
+			if (kind == 'R' && Simulator->Time() - oldest_user_read > 1000000 && ch < 16 && cp < 16 && Simulator->Time() > dbg_last_slow[ch][cp] + 20000000)
+			{//first slow user read of an episode (none on this chip in the last 20 ms): print the chip's last 512 commands
+				dbg_last_slow[ch][cp] = Simulator->Time();
+				std::cout << "DBG_SLOWREAD t_ns " << Simulator->Time() << " ch " << ch << " chip " << cp << " waited_us " << (Simulator->Time() - oldest_user_read) / 1000
+					<< " die_free " << dieBKE->Free << " die_suspended " << dieBKE->Suspended << " suspend_required " << f->SuspendRequired
+					<< " chip_has_suspend " << chipBKE->HasSuspend << " hist(t_us:kind:n:sr/ds/hs/status)";
+				for (unsigned int i = 0; i < 512; i++)
+				{
+					const DbgChipCmd& h = dbg_hist[ch][cp][(dbg_hist_pos[ch][cp] + i) % 512];
+					if (h.kind) std::cout << " " << h.t / 1000 << ":" << h.kind << ":" << h.n << ":" << h.suspend_required << h.die_suspended << h.chip_has_suspend << "/" << h.chip_status;
+				}
+				std::cout << std::endl;
+			}
+			dbg_hist_push(ch, cp, kind, (unsigned int)transaction_list.size(), f->SuspendRequired, dieBKE->Suspended, chipBKE->HasSuspend, (int)chipBKE->Status);
+		}
+		if (dieBKE->Suspended && transaction_list.front()->Type != Transaction_Type::READ)
+		{//a program/erase is started on a die that still holds a suspended command
+			if (transaction_list.front()->Type == Transaction_Type::ERASE)
+			{
+				gnDbgSuspStartErase++;
+				std::cout << "DBG_SUSP start_erase_on_suspended_die t_ns " << Simulator->Time() << " ch " << transaction_list.front()->Address.ChannelID
+					<< " chip " << transaction_list.front()->Address.ChipID << " chip_has_suspend " << chipBKE->HasSuspend << std::endl;
+			}
+			else gnDbgSuspStartWrite++;
+		}
+		if (!dieBKE->Free && transaction_list.front()->SuspendRequired && dieBKE->Suspended)
+		{
+			gnDbgSuspOverwrite++;
+			std::cout << "DBG_SUSP suspend_while_die_suspended t_ns " << Simulator->Time() << " ch " << transaction_list.front()->Address.ChannelID
+				<< " chip " << transaction_list.front()->Address.ChipID << std::endl;
+		}
+#endif
 		if (!dieBKE->Free)
 		{
 			if (transaction_list.front()->SuspendRequired)
@@ -241,6 +304,9 @@ namespace SSD_Components {
 				dieBKE->PrepareSuspend();
 				if (chipBKE->OngoingDieCMDTransfers.size())
 					chipBKE->PrepareSuspend();
+#if (DBG_STALL_COUNTERS)
+				else gnDbgSuspNoChipFlag++;//die is suspended but the chip-level HasSuspend flag stays false
+#endif
 			}
 			else PRINT_ERROR("Read suspension is not supported!")
 		}
@@ -979,6 +1045,9 @@ namespace SSD_Components {
 	inline void NVM_PHY_ONFI_NVDDR2::send_resume_command_to_chip(NVM::FlashMemory::Flash_Chip* chip, ChipBookKeepingEntry* chipBKE)
 	{
 		//DEBUG2("Chip " << chip->ChannelID << ", " << chip->ChipID << ": resume command " )
+#if (DBG_STALL_COUNTERS)
+		dbg_hist_push(chip->ChannelID, chip->ChipID, 'U', 0, false, true, chipBKE->HasSuspend, (int)chipBKE->Status);
+#endif
 		for (unsigned int i = 0; i < die_no_per_chip; i++)
 		{
 			DieBookKeepingEntry *dieBKE = &chipBKE->Die_book_keeping_records[i];

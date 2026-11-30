@@ -351,6 +351,9 @@ int main(int argc, char* argv[])
 #if (FIX_OVERFULL_RESUME_BARRIER)
 		std::cout << "FIX_OVERFULL_RESUME_BARRIER: TRUE" << std::endl;
 #endif
+#if (FIX_USER_READ_PRIORITY)
+		std::cout << "FIX_USER_READ_PRIORITY: TRUE" << std::endl;
+#endif
 
 
 #if (ERS_CANCEL_TO_ENABLE)	
@@ -407,6 +410,11 @@ int main(int argc, char* argv[])
 		Dbg_window_final();
 #endif
 		Dbg_gc_report();
+		std::cout << "DBG_SUSP_SUMMARY start_write_on_suspended_die " << gnDbgSuspStartWrite
+			<< " start_erase_on_suspended_die " << gnDbgSuspStartErase
+			<< " suspend_while_die_suspended " << gnDbgSuspOverwrite
+			<< " suspend_without_chip_flag " << gnDbgSuspNoChipFlag
+			<< " slow_user_read_dispatch " << gnDbgSlowReadDispatch << std::endl;
 #endif
 		std::cout << "gnERSCancelCount: " << gnERSSusCount << std::endl;
 		std::cout << "gnDefERSCount: " << gnDefERSCount << std::endl;
@@ -425,6 +433,9 @@ int main(int argc, char* argv[])
 			std::cout << "gnTESDeferSuspendCount: " << gnTESDeferSuspendCount << std::endl;
 #if (FIX_OVERFULL_RESUME_BARRIER || DBG_STALL_COUNTERS)
 			std::cout << "gnOverfullResumeLockedCount: " << gnOverfullResumeLockedCount << std::endl;
+#endif
+#if (FIX_USER_READ_PRIORITY)
+			std::cout << "gnUserReadAheadOfUpdateCount: " << gnUserReadAheadOfUpdateCount << std::endl;
 #endif
 #if (FIX_CHIP_BUFFER_MERGE)
 			std::cout << "gnChipBufferMergeCount: " << gnChipBufferMergeCount << std::endl;

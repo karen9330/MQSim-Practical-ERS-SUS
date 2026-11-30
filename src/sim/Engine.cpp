@@ -27,6 +27,7 @@ size_t gnTESDeferSuspendCount = 0;
 size_t gnESResumeCount = 0;
 size_t gnESNoProgressCount = 0;
 size_t gnOverfullResumeLockedCount = 0;
+size_t gnUserReadAheadOfUpdateCount = 0;
 #if (DBG_BUFFER_STATS)
 #if (!DBG_STALL_COUNTERS)
 #error "DBG_BUFFER_STATS requires DBG_STALL_COUNTERS"
@@ -140,6 +141,8 @@ void Dbg_buffer_report()
 size_t gnDbgGCPostponed = 0, gnDbgGCResumed = 0;
 size_t gnDbgParkedRead = 0, gnDbgParkedWrite = 0, gnDbgDeletedRead = 0, gnDbgDeletedWrite = 0, gnDbgDeletedWriteSectors = 0;
 size_t gnDbgOverfullWaiting = 0, gnDbgBackPressureDepth = 0, gnDbgBackPressureLimit = 0;
+size_t gnDbgSuspStartWrite = 0, gnDbgSuspStartErase = 0, gnDbgSuspOverwrite = 0, gnDbgSuspNoChipFlag = 0;
+size_t gnDbgSlowReadDispatch = 0;
 #endif
 #if (FIX_CHIP_BUFFER_MERGE)
 size_t gnChipBufferMergeCount = 0;

@@ -68,6 +68,13 @@
 #if (FIX_OVERFULL_RESUME_BARRIER && !FIX_BARRIER_WRITE_REDISPATCH)
 #error "FIX_OVERFULL_RESUME_BARRIER requires FIX_BARRIER_WRITE_REDISPATCH (writes parked behind a barrier are deleted on unlock otherwise)"
 #endif
+// A partial-page write needs an update read of the old page (Address_Mapping_Unit_Page_Level.cpp, RelatedWrite != NULL). In the
+// original code these update reads enter the same FIFO UserReadTRQueue as host reads, so when many waiting writes are released at
+// once (e.g. Start_servicing_writes_for_overfull_plane) hundreds of update reads queue on one chip and host reads wait behind them
+// for several ms. When true, a host read (RelatedWrite == NULL) is inserted in TSU_OutOfOrder ahead of the queued update reads
+// (FIFO among host reads and among update reads is kept). Counter gnUserReadAheadOfUpdateCount: host reads placed ahead of at least
+// one update read.
+#define FIX_USER_READ_PRIORITY (false)
 
 
 
@@ -142,6 +149,7 @@ extern size_t gnErsAgeOverTOCount;             // erases whose age reached N (ER
 extern size_t gnTESDeferSuspendCount;          // suspensions executed while T-ES was in D-ES mode
 extern size_t gnESResumeCount;                 // ERS_FAST12_RESUME_PENALTY: erase resumes
 extern size_t gnOverfullResumeLockedCount;     // FIX_OVERFULL_RESUME_BARRIER / DBG_STALL_COUNTERS: see the macro above
+extern size_t gnUserReadAheadOfUpdateCount;    // FIX_USER_READ_PRIORITY: host reads inserted ahead of queued update reads
 extern size_t gnESNoProgressCount;            // ERS_FAST12_RESUME_PENALTY: erase suspended again within the penalty (no progress)
 extern size_t gnChipBufferMergeCount;         // FIX_CHIP_BUFFER_MERGE: buffered writes that gained sectors
 #if (DBG_STALL_COUNTERS)
@@ -158,6 +166,11 @@ extern size_t gnDbgBackPressureLimit;
 extern void Dbg_stall_dump(bool final);
 extern void Dbg_plane_snapshot(const char* tag);   // per-plane valid/invalid/free pages and free blocks
 extern void Dbg_gc_report();                      // GC victim valid pages, migration cost and GC latency
+// Erase-suspend diagnostics (T-ES slow reads): commands started on a die that still holds a suspended command, a suspension
+// of a die that already holds one, suspensions that leave the chip-level HasSuspend flag false. Rare events are printed as
+// DBG_SUSP lines. A user read dispatched to the chip > 1 ms after it was issued prints DBG_SLOWREAD with the chip's last
+// 16 commands/resumes (time, kind, flags), see NVM_PHY_ONFI_NVDDR2.cpp.
+extern size_t gnDbgSuspStartWrite, gnDbgSuspStartErase, gnDbgSuspOverwrite, gnDbgSuspNoChipFlag, gnDbgSlowReadDispatch;
 #endif
 extern size_t gnPartialReadCheckCount;        // FIX_PARTIAL_READ_CHECK: page reads served from cache by the added check
 

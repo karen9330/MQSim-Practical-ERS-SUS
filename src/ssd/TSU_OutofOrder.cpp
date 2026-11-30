@@ -172,6 +172,22 @@ namespace SSD_Components
 				{
 				case Transaction_Source_Type::CACHE:
 				case Transaction_Source_Type::USERIO:
+#if (DBG_STALL_COUNTERS)
+					(*it)->Dbg_tsu_enqueue_time = Simulator->Time();
+#endif
+#if (FIX_USER_READ_PRIORITY)
+					if (((NVM_Transaction_Flash_RD*)(*it))->RelatedWrite == NULL)
+					{//host read: insert before the first queued update read (host reads stay FIFO among themselves)
+						Flash_Transaction_Queue& q = UserReadTRQueue[(*it)->Address.ChannelID][(*it)->Address.ChipID];
+						auto pos = q.begin();
+						while (pos != q.end() && ((NVM_Transaction_Flash_RD*)(*pos))->RelatedWrite == NULL)
+							pos++;
+						if (pos != q.end())
+							gnUserReadAheadOfUpdateCount++;
+						q.insert(pos, *it);
+						break;
+					}
+#endif
 					UserReadTRQueue[(*it)->Address.ChannelID][(*it)->Address.ChipID].push_back((*it));
 					break;
 				case Transaction_Source_Type::MAPPING:
@@ -477,6 +493,31 @@ namespace SSD_Components
 			return false;
 		}
 		
+#if (DBG_STALL_COUNTERS)
+		if (sourceQueue1 == &UserReadTRQueue[chip->ChannelID][chip->ChipID] && chip->ChannelID < 16 && chip->ChipID < 16)
+		{//user-read queue order check: is the oldest queued read at the front? (rate-limited: once per chip per 1 ms)
+			static sim_time_type last_q[16][16];
+			sim_time_type oldest = INVALID_TIME; size_t pos = 0, oldest_pos = 0;
+			size_t n_cache = 0, n_update = 0;
+			for (auto t : *sourceQueue1)
+			{
+				if (t->Dbg_tsu_enqueue_time < oldest) { oldest = t->Dbg_tsu_enqueue_time; oldest_pos = pos; }
+				pos++;
+				if (t->Source == Transaction_Source_Type::CACHE) n_cache++;
+				if (((NVM_Transaction_Flash_RD*)t)->RelatedWrite != NULL) n_update++;
+			}
+			if (oldest != INVALID_TIME && Simulator->Time() - oldest > 1000000 && Simulator->Time() >= last_q[chip->ChannelID][chip->ChipID] + 1000000)
+			{
+				last_q[chip->ChannelID][chip->ChipID] = Simulator->Time();
+				const NVM_Transaction_Flash* fr = sourceQueue1->front();
+				std::cout << "DBG_RQUEUE t_ns " << Simulator->Time() << " ch " << chip->ChannelID << " chip " << chip->ChipID
+					<< " qlen " << sourceQueue1->size() << " oldest_age_us " << (Simulator->Time() - oldest) / 1000 << " oldest_pos " << oldest_pos
+					<< " front_age_us " << (fr->Dbg_tsu_enqueue_time == INVALID_TIME ? -1 : (long long)(Simulator->Time() - fr->Dbg_tsu_enqueue_time) / 1000)
+					<< " front_src " << (int)fr->Source << " q2 " << (sourceQueue2 != NULL ? (long long)sourceQueue2->size() : -1)
+					<< " n_cache_src " << n_cache << " n_update_read " << n_update << " overfull_waiting_writes " << gnDbgOverfullWaiting << std::endl;
+			}
+		}
+#endif
 		flash_die_ID_type dieID = sourceQueue1->front()->Address.DieID;
 		flash_page_ID_type pageID = sourceQueue1->front()->Address.PageID;
 		unsigned int planeVector = 0;
