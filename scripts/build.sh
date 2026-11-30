@@ -15,6 +15,7 @@
 #   FIXALL=1  以上四個全開                                                      -> _FIXALL
 #   FIXO=1    FIX_OVERFULL_RESUME_BARRIER（空間不足而暫停的 write 恢復時檢查 GC 鎖）-> _FIXO
 #             必須和 FIXW=1（或 FIXALL=1）一起用；FIXALL 不包含它
+#   FIXU=1    FIX_USER_READ_PRIORITY（host read 排在 partial write 的 update read 前面）-> _FIXU；FIXALL 不包含它
 #   MP=1      MULTI_PROCESS_IO_GEN（QD 的每個位置固定是 read 或 write，模擬多個 thread；Fig 3 用）-> _MP
 #   ACT=1     ACT_SIMULATION（作者的 ACT 產生器：QD3 = 128KB read、128KB write、1.5KB read 三個 thread；Fig 5 用）-> _ACT
 #             不能和 MP=1 一起用；執行時要多給第 6 個參數 ACT 倍率（scripts/run.sh 的 MAG）
@@ -66,6 +67,8 @@ BPMAG=${BPMAG:-128}                              # BACK_PRESSUER_BUF_MAG（作�
 case "$BPMAG" in *[!0-9]*|"") echo "!! BPMAG 必須是正整數" >&2; exit 1;; esac
 if [ "$BPMAG" -lt 1 ]; then echo "!! BPMAG 必須 >= 1" >&2; exit 1; fi
 if [ "$BPMAG" != "128" ]; then SUFFIX="${SUFFIX}_M${BPMAG}"; fi
+FIXU=${FIXU:-0}                                  # 1 = 開啟 FIX_USER_READ_PRIORITY，檔名加 _FIXU
+if [ "$FIXU" = "1" ]; then FIXU_VAL=true; SUFFIX="${SUFFIX}_FIXU"; else FIXU_VAL=false; fi
 MP=${MP:-0}                                      # 1 = 開啟 MULTI_PROCESS_IO_GEN，檔名加 _MP
 if [ "$MP" = "1" ]; then MP_VAL=true; SUFFIX="${SUFFIX}_MP"; else MP_VAL=false; fi
 ACT=${ACT:-0}                                    # 1 = 開啟 ACT_SIMULATION，檔名加 _ACT（不能和 MP 一起用）
@@ -133,6 +136,7 @@ build() {
   set_macro FIX_BARRIER_READ_REDISPATCH "$FIXR_VAL"
   set_macro FIX_GC_RESUME_SUBMIT_ERASE "$FIXG_VAL"
   set_macro FIX_OVERFULL_RESUME_BARRIER "$FIXO_VAL"
+  set_macro FIX_USER_READ_PRIORITY "$FIXU_VAL"
   set_num   CHIP_BUFFER_SIZE       "$RING"
   set_num   BACK_PRESSUER_BUF_MAG  "$BPMAG"
   # ACT_SIMULATION 由 ACT 控制，MULTI_PROCESS_IO_GEN 由 MP 控制；ACT_STRESS_CHECK_ENABLE 維持作者的 false
@@ -142,7 +146,7 @@ build() {
   set_macro SET_PRECONDION_TO_UNIFORM_RND true
 
   # 印出目前設定，方便確認
-  grep -E "#define (ERS_CANCEL_ENABLE|ERS_CANCEL_TO_ENABLE|ERS_DEFER_SUS_ENABLE|ERS_TO_BY_ERASE_AGE|ERS_IDEAL_SUS_ENABLE|ERS_SUS_FAST12|ERS_FAST12_RESUME_PENALTY|FIX_CHIP_BUFFER_MERGE|FIX_PARTIAL_READ_CHECK|DBG_STALL_COUNTERS|DBG_BUFFER_STATS|FIX_BARRIER_WRITE_REDISPATCH|FIX_BARRIER_READ_REDISPATCH|FIX_GC_RESUME_SUBMIT_ERASE|FIX_OVERFULL_RESUME_BARRIER|CHIP_BUFFER_SIZE|BACK_PRESSUER_BUF_MAG|ACT_SIMULATION|MULTI_PROCESS_IO_GEN|SET_PRECONDION_TO_UNIFORM_RND)[[:space:]]" "$DEFS"
+  grep -E "#define (ERS_CANCEL_ENABLE|ERS_CANCEL_TO_ENABLE|ERS_DEFER_SUS_ENABLE|ERS_TO_BY_ERASE_AGE|ERS_IDEAL_SUS_ENABLE|ERS_SUS_FAST12|ERS_FAST12_RESUME_PENALTY|FIX_CHIP_BUFFER_MERGE|FIX_PARTIAL_READ_CHECK|DBG_STALL_COUNTERS|DBG_BUFFER_STATS|FIX_BARRIER_WRITE_REDISPATCH|FIX_BARRIER_READ_REDISPATCH|FIX_GC_RESUME_SUBMIT_ERASE|FIX_OVERFULL_RESUME_BARRIER|FIX_USER_READ_PRIORITY|CHIP_BUFFER_SIZE|BACK_PRESSUER_BUF_MAG|ACT_SIMULATION|MULTI_PROCESS_IO_GEN|SET_PRECONDION_TO_UNIFORM_RND)[[:space:]]" "$DEFS"
 
   make clean > /dev/null
   if ! make -j3 > "bin/build_${out}.log" 2>&1; then

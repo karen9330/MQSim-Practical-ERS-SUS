@@ -12,7 +12,7 @@ Fig 4 / Fig 6 分析：計算各方案的 read / write 尾延遲（99.9% / 99.99
   - 分塊讀 log（不把整個檔案讀進記憶體），延遲是整數 µs，用 np.bincount 累加成直方圖
   - 從直方圖用 nearest-rank 算百分位數：累積比例 >= p 的最小值（和 awk 版本一致）
   - 直方圖存成 cache/hist_<方案>_<read|write>_skip<秒>.npz，之後重畫圖不必重讀 log；
-    log 的大小或修改時間變了會自動重算
+    log 的大小或修改時間變了會自動重算；log 已經搬走（只剩 cache）時直接用 cache
   - --skip N：捨棄完成時間在前 N 秒內的請求（warm-up），預設 0 = 全部納入
   - --lat-from-enqueue：延遲改用「完成時間(第 1 欄) - Enqueue_time(第 6 欄)」計算。
     trace 重播（Relay_Count > 1）時 MQSim 從第 2 輪起把 offset 多加一次到 Arrival_time
@@ -90,16 +90,22 @@ def build_hist(path, skip_us, from_enqueue=False):
     return hist
 
 
+def cache_path(root, scheme, op, skip_s, from_enqueue):
+    tag = "_enq" if from_enqueue else ""
+    return os.path.join(root, "cache", f"hist_{scheme}_{op}_skip{skip_s:g}{tag}.npz")
+
+
 def load_hist(job):
     root, scheme, op, skip_s, recompute, wl, from_enqueue = job
     global WL
     WL = wl                                     # 子行程裡也要設定
     path = log_path(root, scheme, op)
+    cache = cache_path(root, scheme, op, skip_s, from_enqueue)
+    if not os.path.exists(path):
+        # log 已搬走（例如移到外接硬碟），只剩 cache：直接用 cache（main() 已確認它存在）
+        return scheme, op, np.load(cache)["hist"], "cache，log 不在"
     st = os.stat(path)
-    cache_dir = os.path.join(root, "cache")
-    os.makedirs(cache_dir, exist_ok=True)
-    tag = "_enq" if from_enqueue else ""
-    cache = os.path.join(cache_dir, f"hist_{scheme}_{op}_skip{skip_s:g}{tag}.npz")
+    os.makedirs(os.path.dirname(cache), exist_ok=True)
 
     if not recompute and os.path.exists(cache):
         c = np.load(cache)
@@ -190,12 +196,16 @@ def main():
     root = os.path.abspath(args.dir)
     schemes = args.schemes.split()
     global WL
-    WL = args.wl or detect_wl(root, schemes[0])
+    # 自動偵測用第一個還有 log 的方案（log 被搬走的方案只剩 cache）
+    WL = args.wl or detect_wl(root, next((s for s in schemes if any(f.endswith(".IO_Flow.No_0.log_read")
+                                                                    for f in os.listdir(os.path.join(root, s)))), schemes[0]))
     print(f"workload：{WL}")
     for s in schemes:
         for op in ("read", "write"):
             if not os.path.exists(log_path(root, s, op)):
-                sys.exit(f"!! 找不到 {log_path(root, s, op)}")
+                if args.recompute or not os.path.exists(cache_path(root, s, op, args.skip, args.lat_from_enqueue)):
+                    sys.exit(f"!! 找不到 {log_path(root, s, op)}（也沒有可用的 cache）")
+                print(f"  注意：{s} {op} 的 log 不在，改用 cache")
 
     jobs = [(root, s, op, args.skip, args.recompute, WL, args.lat_from_enqueue) for s in schemes for op in ("read", "write")]
     print(f"讀取 {len(jobs)} 個 log（同時 {args.jobs} 個，skip = {args.skip:g} 秒）...")
