@@ -348,6 +348,9 @@ int main(int argc, char* argv[])
 		std::cout << "FIX_CHIP_BUFFER_MERGE: " << ((FIX_CHIP_BUFFER_MERGE) ? "TRUE" : "FALSE") << std::endl;
 		std::cout << "FIX_PARTIAL_READ_CHECK: " << ((FIX_PARTIAL_READ_CHECK) ? "TRUE" : "FALSE") << std::endl;
 #endif
+#if (FIX_OVERFULL_RESUME_BARRIER)
+		std::cout << "FIX_OVERFULL_RESUME_BARRIER: TRUE" << std::endl;
+#endif
 
 
 #if (ERS_CANCEL_TO_ENABLE)	
@@ -420,6 +423,9 @@ int main(int argc, char* argv[])
 			std::cout << "gnErsAgeOverTOCount(age>=" << ERS_SUS_TO_Time_MS << "ms): " << gnErsAgeOverTOCount << std::endl;
 #endif
 			std::cout << "gnTESDeferSuspendCount: " << gnTESDeferSuspendCount << std::endl;
+#if (FIX_OVERFULL_RESUME_BARRIER || DBG_STALL_COUNTERS)
+			std::cout << "gnOverfullResumeLockedCount: " << gnOverfullResumeLockedCount << std::endl;
+#endif
 #if (FIX_CHIP_BUFFER_MERGE)
 			std::cout << "gnChipBufferMergeCount: " << gnChipBufferMergeCount << std::endl;
 #endif

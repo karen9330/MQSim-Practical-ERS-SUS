@@ -2079,8 +2079,28 @@ namespace SSD_Components
 		auto program = waiting_write_list.begin();
 		while (program != waiting_write_list.end())
 		{
+#if (FIX_OVERFULL_RESUME_BARRIER)
+			//GC may have locked this LPA while the write was waiting for free pages: wait behind the barrier like the other write paths
+			//(re-dispatched by FIX_BARRIER_WRITE_REDISPATCH on unlock) instead of remapping a page that GC is moving
+			if (is_lpa_locked_for_gc((*program)->Stream_id, (*program)->LPA))
+			{
+				gnOverfullResumeLockedCount++;
+				manage_user_transaction_facing_barrier(*program);
+				waiting_write_list.erase(program++);
+#if (DBG_STALL_COUNTERS)
+				gnDbgOverfullWaiting--;
+#endif
+				continue;
+			}
+#elif (DBG_STALL_COUNTERS)
+			const bool locked_for_gc = is_lpa_locked_for_gc((*program)->Stream_id, (*program)->LPA);
+#endif
 			if (translate_lpa_to_ppa((*program)->Stream_id, *program))
 			{
+#if (!FIX_OVERFULL_RESUME_BARRIER && DBG_STALL_COUNTERS)
+				if (locked_for_gc)
+					gnOverfullResumeLockedCount++;//original behavior: remapped while GC is moving the page
+#endif
 				ftl->TSU->Submit_transaction(*program);
 				if ((*program)->RelatedRead != NULL)
 					ftl->TSU->Submit_transaction((*program)->RelatedRead);

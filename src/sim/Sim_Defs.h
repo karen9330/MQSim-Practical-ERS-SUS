@@ -57,6 +57,17 @@
 // submits its erase, so the block stays in Ongoing_erase_operations forever (GC slots leak; can deadlock). When true, the erase is
 // submitted on resume, and a block whose GC was already resumed is not resumed a second time.
 #define FIX_GC_RESUME_SUBMIT_ERASE (false)
+// A user write whose plane was running out of free pages is parked in Write_transactions_for_overfull_planes. When an erase frees
+// space, Start_servicing_writes_for_overfull_plane re-translates it without checking the GC barrier, although GC may have locked
+// its LPA in the meantime. The LPA is then remapped while GC is moving it, and GC stops the simulation with
+// "Inconsistency found when moving a page for GC/WL!". When true, such a write is moved behind the LPA barrier instead, like the
+// other two write paths do, and is re-dispatched on unlock (requires FIX_BARRIER_WRITE_REDISPATCH, otherwise it would be lost).
+// Counter gnOverfullResumeLockedCount: with the fix, writes moved behind the barrier; without the fix (DBG_STALL_COUNTERS),
+// writes re-translated while their LPA was locked (each one leads to the error above, unless GC already read the page).
+#define FIX_OVERFULL_RESUME_BARRIER (false)
+#if (FIX_OVERFULL_RESUME_BARRIER && !FIX_BARRIER_WRITE_REDISPATCH)
+#error "FIX_OVERFULL_RESUME_BARRIER requires FIX_BARRIER_WRITE_REDISPATCH (writes parked behind a barrier are deleted on unlock otherwise)"
+#endif
 
 
 
@@ -130,7 +141,8 @@ extern sim_time_type gnErsAgeMax;
 extern size_t gnErsAgeOverTOCount;             // erases whose age reached N (ERS_SUS_TO_Time_MS)
 extern size_t gnTESDeferSuspendCount;          // suspensions executed while T-ES was in D-ES mode
 extern size_t gnESResumeCount;                 // ERS_FAST12_RESUME_PENALTY: erase resumes
-extern size_t gnESNoProgressCount;             // ERS_FAST12_RESUME_PENALTY: erase suspended again within the penalty (no progress)
+extern size_t gnOverfullResumeLockedCount;     // FIX_OVERFULL_RESUME_BARRIER / DBG_STALL_COUNTERS: see the macro above
+extern size_t gnESNoProgressCount;            // ERS_FAST12_RESUME_PENALTY: erase suspended again within the penalty (no progress)
 extern size_t gnChipBufferMergeCount;         // FIX_CHIP_BUFFER_MERGE: buffered writes that gained sectors
 #if (DBG_STALL_COUNTERS)
 extern size_t gnDbgGCPostponed;        // GC candidate chosen but postponed (ongoing user reads/programs on the block)

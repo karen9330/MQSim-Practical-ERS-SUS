@@ -26,6 +26,7 @@ size_t gnErsAgeOverTOCount = 0;
 size_t gnTESDeferSuspendCount = 0;
 size_t gnESResumeCount = 0;
 size_t gnESNoProgressCount = 0;
+size_t gnOverfullResumeLockedCount = 0;
 #if (DBG_BUFFER_STATS)
 #if (!DBG_STALL_COUNTERS)
 #error "DBG_BUFFER_STATS requires DBG_STALL_COUNTERS"

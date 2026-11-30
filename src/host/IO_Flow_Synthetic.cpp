@@ -519,7 +519,7 @@ namespace Host_Components
 					bRead = false;
 				}
 
-				Host_IO_Reqeust* req = Generate_next_request(bRead);
+				Host_IO_Request* req = Generate_next_request(bRead);
 				std::cout << " IO_Flow_Synthetic::Execute_simulator_event: "
 					<< (req->Type==Host_IO_Request_Type::READ)
 					<< " LBA: " << req->Start_LBA << "SC: " << req->LBA_count << std::endl;
@@ -528,7 +528,7 @@ namespace Host_Components
 #elif (ACT_SIMULATION)
 			if (sbFirstEvent == true)
 			{
-				Host_IO_Reqeust* req;
+				Host_IO_Request* req;
 				assert ( average_number_of_enqueued_requests == 3);
 
 				req = Generate_next_request(true, 256);
@@ -547,7 +547,7 @@ namespace Host_Components
 			}
 			else
 			{
-				Host_IO_Reqeust* req = NULL;
+				Host_IO_Request* req = NULL;
 
 				switch ((IO_Flow_Event_Type)(event->Type) )
 				{
