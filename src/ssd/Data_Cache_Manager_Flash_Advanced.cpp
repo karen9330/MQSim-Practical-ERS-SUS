@@ -563,6 +563,12 @@ namespace SSD_Components
 			read_transfer_info->Stream_id = user_request->Stream_id;
 			service_dram_access_request(read_transfer_info);
 		}
+#if (FIX_DESTAGE_LIST_LEAK)
+		else
+		{
+			delete evicted_cache_slots;//not handed to a memory transfer: nobody else will free it
+		}
+#endif
 
 		if (dram_write_size_in_sectors)//Issue memory write to write data to DRAM
 		{

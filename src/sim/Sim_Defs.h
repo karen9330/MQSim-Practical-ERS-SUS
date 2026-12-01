@@ -75,6 +75,11 @@
 // (FIFO among host reads and among update reads is kept). Counter gnUserReadAheadOfUpdateCount: host reads placed ahead of at least
 // one update read.
 #define FIX_USER_READ_PRIORITY (false)
+// Data_Cache_Manager_Flash_Advanced::write_to_destage_buffer allocates a std::list for evicted cache slots on every call, but only
+// hands it on when something was evicted; otherwise it is never deleted (32 bytes leaked per call). Every completed write calls
+// write_to_destage_buffer once for each request waiting for a DRAM slot, so with a long waiting queue (I-ES on TPC-C) the leak grows
+// as waiting x completions and exhausted >140 GB. When true, the unused list is deleted. No behavior change.
+#define FIX_DESTAGE_LIST_LEAK (false)
 
 
 

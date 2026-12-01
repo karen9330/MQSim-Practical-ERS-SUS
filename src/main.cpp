@@ -354,6 +354,9 @@ int main(int argc, char* argv[])
 #if (FIX_USER_READ_PRIORITY)
 		std::cout << "FIX_USER_READ_PRIORITY: TRUE" << std::endl;
 #endif
+#if (FIX_DESTAGE_LIST_LEAK)
+		std::cout << "FIX_DESTAGE_LIST_LEAK: TRUE" << std::endl;
+#endif
 
 
 #if (ERS_CANCEL_TO_ENABLE)	
