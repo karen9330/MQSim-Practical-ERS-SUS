@@ -80,6 +80,13 @@
 // write_to_destage_buffer once for each request waiting for a DRAM slot, so with a long waiting queue (I-ES on TPC-C) the leak grows
 // as waiting x completions and exhausted >140 GB. When true, the unused list is deleted. No behavior change.
 #define FIX_DESTAGE_LIST_LEAK (false)
+// Speed-up only, results must be identical. Every completed write calls write_to_destage_buffer for each request waiting for a DRAM
+// slot, even when those requests are blocked because the chip buffers (rings) of all their pages are full. A blocked request can only
+// make progress after a ring of one of its chips has popped an entry (that is also the only way its LPAs can enter the cache or the
+// chip buffer, given WRITE_CACHE mode). When true, a request that made no progress remembers the sum of the pop counters of its chips;
+// it is skipped while that sum is unchanged and the call could not flush anything either (flush_order empty or back pressure full).
+// A skipped call would not have changed any state. Counter gnDestageSkipCount: skipped calls.
+#define OPT_DESTAGE_SKIP_BLOCKED (false)
 
 
 
@@ -154,6 +161,7 @@ extern size_t gnErsAgeOverTOCount;             // erases whose age reached N (ER
 extern size_t gnTESDeferSuspendCount;          // suspensions executed while T-ES was in D-ES mode
 extern size_t gnESResumeCount;                 // ERS_FAST12_RESUME_PENALTY: erase resumes
 extern size_t gnOverfullResumeLockedCount;     // FIX_OVERFULL_RESUME_BARRIER / DBG_STALL_COUNTERS: see the macro above
+extern size_t gnDestageSkipCount;              // OPT_DESTAGE_SKIP_BLOCKED: write_to_destage_buffer calls skipped for blocked requests
 extern size_t gnUserReadAheadOfUpdateCount;    // FIX_USER_READ_PRIORITY: host reads inserted ahead of queued update reads
 extern size_t gnESNoProgressCount;            // ERS_FAST12_RESUME_PENALTY: erase suspended again within the penalty (no progress)
 extern size_t gnChipBufferMergeCount;         // FIX_CHIP_BUFFER_MERGE: buffered writes that gained sectors

@@ -357,6 +357,9 @@ int main(int argc, char* argv[])
 #if (FIX_DESTAGE_LIST_LEAK)
 		std::cout << "FIX_DESTAGE_LIST_LEAK: TRUE" << std::endl;
 #endif
+#if (OPT_DESTAGE_SKIP_BLOCKED)
+		std::cout << "OPT_DESTAGE_SKIP_BLOCKED: TRUE" << std::endl;
+#endif
 
 
 #if (ERS_CANCEL_TO_ENABLE)	
@@ -439,6 +442,9 @@ int main(int argc, char* argv[])
 #endif
 #if (FIX_USER_READ_PRIORITY)
 			std::cout << "gnUserReadAheadOfUpdateCount: " << gnUserReadAheadOfUpdateCount << std::endl;
+#endif
+#if (OPT_DESTAGE_SKIP_BLOCKED)
+			std::cout << "gnDestageSkipCount: " << gnDestageSkipCount << std::endl;
 #endif
 #if (FIX_CHIP_BUFFER_MERGE)
 			std::cout << "gnChipBufferMergeCount: " << gnChipBufferMergeCount << std::endl;
