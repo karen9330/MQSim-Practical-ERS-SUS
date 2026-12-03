@@ -87,6 +87,15 @@
 // it is skipped while that sum is unchanged and the call could not flush anything either (flush_order empty or back pressure full).
 // A skipped call would not have changed any state. Counter gnDestageSkipCount: skipped calls.
 #define OPT_DESTAGE_SKIP_BLOCKED (false)
+// Diagnostic GC/WA timeline (no behavior change, counters only). Every 60 simulated seconds (at the first host completion after the
+// window boundary) one "GCW ..." line with cumulative counters and one "GCW_SUM ..." line with per-window derived values are printed;
+// "GCW_FINAL"/"GCW_SUM_FINAL" at the end. Records: program commands by page count x source, issued/completed program pages by source,
+// TSU write batching (why candidates were not merged), logical occupancy, page/block states, preconditioned blocks not yet erased,
+// GC victim valid-page distribution by block origin, host writes and a log2 latency histogram. See sim/Dbg_GC_Timeline.h.
+#define DBG_GC_TIMELINE        (false)
+// When true, the per-request host logs (<workload>.IO_Flow.No_<n>.log_read / log_write) are not opened or written.
+// The periodic response-time log (<workload>.IO_Flow.No_<n>.log) is kept. No behavior change.
+#define DBG_NO_REQ_LOG         (false)
 
 
 

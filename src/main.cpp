@@ -5,6 +5,7 @@
 #include <cstring>
 #include "ssd/SSD_Defs.h"
 #include "sim/Dbg_Buffer_Stats.h"
+#include "sim/Dbg_GC_Timeline.h"
 #include "exec/Execution_Parameter_Set.h"
 #include "exec/SSD_Device.h"
 #include "exec/Host_System.h"
@@ -404,6 +405,9 @@ int main(int argc, char* argv[])
 			std::cout <<	gnErsSusToCount[i] << std::endl;
 		}
 
+#if (DBG_GC_TIMELINE)
+		Gcw_window_final();
+#endif
 #if (DBG_STALL_COUNTERS)
 		Dbg_stall_dump(true);
 #endif
