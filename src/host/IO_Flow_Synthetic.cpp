@@ -3,8 +3,24 @@
 #include "../sim/Engine.h"
 #include "IO_Flow_Synthetic.h"
 #include <assert.h>
+#if (ACT_SIMULATION && ACT_MULTI_SERVICE_THREADS)
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+#endif
 
 extern bool gnStartPrint;
+
+#if (ACT_SIMULATION && ACT_MULTI_SERVICE_THREADS)
+// ACT service threads for 1.5KB reads (see ACT_MULTI_SERVICE_THREADS in Sim_Defs.h)
+static std::unordered_map<Host_Components::Host_IO_Request*, unsigned int> sActSmallReadThread; // in-flight 1.5KB read -> service thread
+static std::vector<sim_time_type> sActSmallThreadDone(ACT_SERVICE_THREADS, 0);  // reads completed per service thread
+sim_time_type gnACTSmallMaxLag = 0;                                            // largest lag behind schedule (ns)
+static sim_time_type Act_small_target(unsigned int tid, sim_time_type k)       // scheduled time of thread tid's k-th read
+{
+	return (k * ACT_SERVICE_THREADS + tid) * (ONE_SECOND / (ACT_SMALL_DIV * ACT_SMALL_READ_MAG * ACT_MAG_COUNT));
+}
+#endif
 
 namespace Host_Components
 {
@@ -371,6 +387,17 @@ namespace Host_Components
 			bRead = false;
 		}
 
+#if (ACT_SIMULATION && ACT_MULTI_SERVICE_THREADS)
+		// look up the service thread before the request object is released below (the pointer is only used as a key)
+		unsigned int nActTid = 0;
+		if (nSC == 3)
+		{
+			auto it = sActSmallReadThread.find(request);
+			assert(it != sActSmallReadThread.end());
+			nActTid = it->second;
+			sActSmallReadThread.erase(it);
+		}
+#endif
 		IO_Flow_Base::NVMe_consume_io_request(io_request);
 		IO_Flow_Base::NVMe_update_and_submit_completion_queue_tail();
 		if (generator_type == Utils::Request_Generator_Type::QUEUE_DEPTH)
@@ -378,6 +405,35 @@ namespace Host_Components
 #if (MULTI_PROCESS_IO_GEN )
 			request = Generate_next_request( bRead );
 #elif (ACT_SIMULATION)
+#if (ACT_MULTI_SERVICE_THREADS)
+			if (nSC == 3)
+			{
+				// service thread nActTid finished a read: issue its next read now if its slot has passed, else sleep until the slot
+				gnACTSmallReadCount++;
+				sim_time_type target = Act_small_target(nActTid, ++sActSmallThreadDone[nActTid]);
+				if (target <= Simulator->Time())
+				{
+					sim_time_type lag = Simulator->Time() - target;
+					if (lag > gnACTSmallMaxLag)
+						gnACTSmallMaxLag = lag;
+#if (ACT_STRESS_CHECK_ENABLE)
+					if (lag > (sim_time_type)(ACT_STRESS_TO))
+						PRINT_ERROR_NO_CIN("Small Read Stress Test Fail: service thread " << nActTid << " Sim Time: " << Simulator->Time() << " STD Time: " << target);
+#endif
+					request = Generate_next_request(true, 3);
+					if (request != NULL)
+					{
+						sActSmallReadThread[request] = nActTid;
+						Submit_io_request(request);
+					}
+				}
+				else
+				{
+					Simulator->Register_sim_event(target, this, (void*)(intptr_t)(nActTid + 1), (int)IO_Flow_Event_Type::ACT_SMALL_READ);
+				}
+				return;
+			}
+#endif
 
 			unsigned int nTimeout;
 			IO_Flow_Event_Type eEventType;
@@ -427,7 +483,7 @@ namespace Host_Components
 
 				break;
 			case 3:
-				nTimeout = ONE_SECOND / (ACT_SMALL_DIV * ACT_MAG_COUNT);
+				nTimeout = ONE_SECOND / (ACT_SMALL_DIV * ACT_SMALL_READ_MAG * ACT_MAG_COUNT);
 
 				gnACTSmallReadCount++;
 				eEventType = IO_Flow_Event_Type::ACT_SMALL_READ;
@@ -539,9 +595,26 @@ namespace Host_Components
 				std::cout << " IO_Flow_Synthetic::Execute_simulator_event: " << (req->Type==Host_IO_Request_Type::READ) << " LBA: " << req->Start_LBA << "SC: " << req->LBA_count << std::endl;
 				Submit_io_request(req);
 
+#if (ACT_MULTI_SERVICE_THREADS)
+				// service thread 0 starts now; thread i sleeps until its first slot i * period
+				std::cout << " IO_Flow_Synthetic::Execute_simulator_event: ACT service threads: " << ACT_SERVICE_THREADS << std::endl;
+				for (unsigned int tid = 0; tid < ACT_SERVICE_THREADS; tid++)
+				{
+					sim_time_type target = Act_small_target(tid, 0);
+					if (target <= Simulator->Time())
+					{
+						req = Generate_next_request(true, 3);
+						sActSmallReadThread[req] = tid;
+						Submit_io_request(req);
+					}
+					else
+						Simulator->Register_sim_event(target, this, (void*)(intptr_t)(tid + 1), (int)IO_Flow_Event_Type::ACT_SMALL_READ);
+				}
+#else
 				req = Generate_next_request(true, 3);
 				std::cout << " IO_Flow_Synthetic::Execute_simulator_event: " << (req->Type==Host_IO_Request_Type::READ) << " LBA: " << req->Start_LBA << "SC: " << req->LBA_count << std::endl;
 				Submit_io_request(req);
+#endif
 
 				sbFirstEvent = false;
 			}
@@ -559,6 +632,12 @@ namespace Host_Components
 					break;
 				case IO_Flow_Event_Type::ACT_SMALL_READ:
 					req = Generate_next_request(true, 3);
+#if (ACT_MULTI_SERVICE_THREADS)
+					// the event parameter carries the service thread id + 1
+					assert(event->Parameters != NULL);
+					if (req != NULL)
+						sActSmallReadThread[req] = (unsigned int)((intptr_t)event->Parameters - 1);
+#endif
 					break;
 				default:
 					assert(false);

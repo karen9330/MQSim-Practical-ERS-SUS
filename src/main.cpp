@@ -375,6 +375,7 @@ int main(int argc, char* argv[])
 
 #if (ACT_SIMULATION)
 		PRINT_MESSAGE("ACT Mag set to " << ACT_MAG_COUNT );
+		PRINT_MESSAGE("ACT small read mag: " << ACT_SMALL_READ_MAG << " (1.5KB reads per second: " << (unsigned long long)ACT_SMALL_DIV * ACT_SMALL_READ_MAG * ACT_MAG_COUNT << ")");
 		assert (ACT_MAG_COUNT > 0);
 #endif
 
@@ -459,6 +460,13 @@ int main(int argc, char* argv[])
 #if (ERS_SUS_FAST12 && ERS_FAST12_RESUME_PENALTY)
 			std::cout << "gnESResumeCount: " << gnESResumeCount << std::endl;
 			std::cout << "gnESNoProgressCount: " << gnESNoProgressCount << std::endl;
+#endif
+#if (ACT_SIMULATION && ACT_MULTI_SERVICE_THREADS)
+			{
+				extern sim_time_type gnACTSmallMaxLag;
+				std::cout << "ACT service threads: " << ACT_SERVICE_THREADS << "  small reads completed: " << gnACTSmallReadCount
+					<< "  small-read max lag behind schedule (us): " << gnACTSmallMaxLag / 1000 << std::endl;
+			}
 #endif
 		}
 

@@ -37,6 +37,9 @@ namespace SSD_Components
 	class GC_and_WL_Unit_Base : public MQSimEngine::Sim_Object
 	{
 	public:
+#if (FIX_VIRTUAL_DTORS)
+		virtual ~GC_and_WL_Unit_Base() {}
+#endif
 		GC_and_WL_Unit_Base(const sim_object_id_type& id, 
 			Address_Mapping_Unit_Base* address_mapping_unit, Flash_Block_Manager_Base* block_manager, TSU_Base* tsu, NVM_PHY_ONFI* flash_controller,
 			GC_Block_Selection_Policy_Type block_selection_policy, double gc_threshold,	bool preemptible_gc_enabled, double gc_hard_threshold,

@@ -11,6 +11,20 @@
 #define MULTI_PROCESS_IO_GEN  (false)
 #define ACT_SIMULATION        (false)
 	#define ACT_STRESS_CHECK_ENABLE   (false)
+	// ACT 1.5KB reads (only used when ACT_SIMULATION):
+	//   false: original code - one 1.5KB read outstanding at a time (a single service thread), no lag check for it
+	//   true : ACT_SERVICE_THREADS synchronous service threads, as in the real ACT tool (aerospike/act act_storage.c
+	//          run_service): each thread has one read outstanding and its own schedule. Thread i issues its k-th read at
+	//          (k * ACT_SERVICE_THREADS + i) * period, so the aggregate schedule equals the original one. Like ACT's
+	//          max-lag-sec, a service thread lagging its schedule by > ACT_STRESS_TO stops the test (ACT_STRESS_CHECK_ENABLE).
+	//          Large-block read/write threads are unchanged.
+	#define ACT_MULTI_SERVICE_THREADS (false)
+	#define ACT_SERVICE_THREADS (40)
+	// ACT 1.5KB read rate multiplier (diagnostic, only used when ACT_SIMULATION):
+	//   1 : original code - 1.5KB reads at ACT_SMALL_DIV * ACT_MAG_COUNT per second
+	//   n : 1.5KB reads at n times that rate; 128KB read/write rates are unchanged (not part of the real ACT tool,
+	//       which scales all three together). With ACT_MULTI_SERVICE_THREADS, raise ACT_SERVICE_THREADS by about n as well.
+	#define ACT_SMALL_READ_MAG (1)
 
 #define ERS_CANCEL_ENABLE             (true)
 	#define ERS_CANCEL_TO_ENABLE      (true)
@@ -96,6 +110,13 @@
 // When true, the per-request host logs (<workload>.IO_Flow.No_<n>.log_read / log_write) are not opened or written.
 // The periodic response-time log (<workload>.IO_Flow.No_<n>.log) is kept. No behavior change.
 #define DBG_NO_REQ_LOG         (false)
+// Four abstract classes are deleted through base pointers but have non-virtual destructors (also in upstream MQSim):
+// IO_Flow_Base (~Host_System), NVM_PHY_Base, GC_and_WL_Unit_Base and NVM_Firmware (~SSD_Device). clang compiles an abstract class's
+// destructor called this way to a trap instruction, so every run ends with SIGTRAP (exit code 133) in ~Host_System, after the
+// results have been written. Static objects are then never destroyed, so the last buffered part of files written with "\n"
+// (e.g. the DBG_BUFFER_STATS write breakdown) is lost. Making only IO_Flow_Base virtual moves the trap to ~NVM_PHY_Base.
+// When true, the four destructors are virtual and the program exits normally. Simulation results are unchanged.
+#define FIX_VIRTUAL_DTORS      (false)
 
 
 

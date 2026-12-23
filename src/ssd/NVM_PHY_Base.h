@@ -10,7 +10,11 @@ namespace SSD_Components
 	{
 	public:
 		NVM_PHY_Base(const sim_object_id_type& id);
+#if (FIX_VIRTUAL_DTORS)
+		virtual ~NVM_PHY_Base();
+#else
 		~NVM_PHY_Base();
+#endif
 		virtual void Change_memory_status_preconditioning(const NVM::NVM_Memory_Address* address, const void* status_info) = 0;
 	};
 }
