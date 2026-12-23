@@ -1,217 +1,260 @@
-# MQSim: A Simulator for Modern NVMe and SATA SSDs
+# Practical Erase Suspension: Reproduction Artifact
 
+## 1. Overview
 
-## Usage in Linux
-Run following commands:
-	
+This repository is a modified fork of the authors' MQSim-based simulator for "Practical Erase Suspension for Modern Low-latency SSDs" (USENIX ATC '19). It documents how we reproduced Figure 4 (FIO) and Figure 6 (TPC-C) of the paper, and an additional R/W burst experiment on the TPC-C trace.
+
+| Result | Directory | Figure |
+|---|---|---|
+| Fig 4: FIO 4KB random, 70% read, QD16 | `runs/Fig4_FIO` | `runs/Fig4_FIO/Fig4_FIO_tail_latency.png` |
+| Fig 6: TPC-C trace | `runs/Fig6_TPC-C` | `runs/Fig6_TPC-C/Fig6_TPC-C_tail_latency.png` |
+| Fig 6 plus Ideal-ES on the R/W burst trace | `runs/Fig6_TPC-C_RWburst` | `runs/Fig6_TPC-C_RWburst/Fig6_TPC-C_RWburst_tail_latency.png` |
+
+`runs/` and the raw SNIA traces (`traces/*.bz2`) are not tracked by git. Every result above can be regenerated with the commands in this file.
+
+For MQSim itself (command-line usage and every configuration parameter), see the original MQSim README: [README_MQSim.md](README_MQSim.md).
+
+## 2. Environment and Dependencies
+
+MQSim is a discrete-event simulator. Simulated time is computed by the simulator and does not depend on how fast the host executes it. Equivalent simulator builds, configurations and inputs are therefore expected to produce equivalent results on different machines. The host only affects how long a run takes and how much disk space it needs.
+
+Requirements:
+
+- A C++11 compiler and `make`
+- bash (all scripts are bash scripts)
+- `bzip2` to read the compressed SNIA traces (`lbzip2` or `pbzip2` is used if installed)
+- Python 3 with `numpy`, `pandas` and `matplotlib`
+
+Platform setup:
+
+| Platform | Setup |
+|---|---|
+| macOS | Xcode Command Line Tools (`xcode-select --install`), which provide `make` and `g++` |
+| Linux | `sudo apt install build-essential bzip2 python3 python3-pip` (or the equivalent for your distribution) |
+| Windows | WSL 2 with Ubuntu, then the Linux setup. Clone the repository inside the WSL file system, so the scripts keep Unix line endings and run at full speed |
+
+Python packages:
+
 ```
-$ make
-$ ./MQSim -i <SSD Configuration File> -w <Workload Definition File>
-```
-
-## Usage in Windows
-
-1. Open the MQSim.sln solution file in MS Visual Studio 2017 or later.
-2. Set the Solution Configuration to Release (it is set to Debug by default).
-3. Compile the solution.
-4. Run the generated executable file (e.g., MQSim.exe) either in command line mode or by clicking the MS Visual Studio run button. Please specify the paths to the files containing the 1) SSD configurations, and 2) workload definitions.
-
-Example command line execution:
-
-```
-$ MQSim.exe -i <SSD Configuration File> -w <Workload Definition File> 
-```
-
-## MQSim Execution Configurations 
-
-You can specify your preferred SSD configuration in the XML format. If the SSD configuration file specified in the command line does not exist, MQSim will create a sample XML file in the specified path. Here are the definitions of configuration parameters available in the XML file:
-
-### Host
-1. **PCIe_Lane_Bandwidth:** the PCIe bandwidth per lane in GB/s. Range = {all positive double precision values}.
-2. **PCIe_Lane_Count:** the number of PCIe lanes. Range = {all positive integer values}.
-3. **SATA_Processing_Delay:** defines the aggregate hardware and software processing delay to send/receive a SATA message to the SSD device in nanoseconds. Range = {all positive integer values}.
-4. **Enable_ResponseTime_Logging:** the toggle to enable response time logging. If enabled, response time is calculated for each running I/O flow over simulation epochs and is reported in a log file at the end of each epoch. Range = {true, false}.
-5. **ResponseTime_Logging_Period_Length:** defines the epoch length for response time logging in nanoseconds. Range = {all positive integer values}.
-
-### SSD Device
-1. **Seed:** the seed value that is used for random number generation. Range = {all positive integer values}.
-2. **Enabled_Preconditioning:** the toggle to enable preconditioning. Range = {true, false}.
-3. **Memory_Type:** the type of the non-volatile memory used for data storage. Range = {FLASH}.
-4. **HostInterface_Type:** the type of host interface. Range = {NVME, SATA}.
-5. **IO_Queue_Depth:** the length of the host-side I/O queue. If the host interface is set to NVME, then **IO_Queue_Depth** defines the capacity of the I/O Submission and I/O Completion Queues. If the host interface is set to SATA, then **IO_Queue_Depth** defines the capacity of the Native Command Queue (NCQ). Range = {all positive integer values}
-6. **Queue_Fetch_Size:** the value of the QueueFetchSize parameter as described in the FAST 2018 paper [1]. Range = {all positive integer values}
-7. **Caching_Mechanism:** the data caching mechanism used on the device. Range = {SIMPLE: implements a simple data destaging buffer, ADVANCED: implements an advanced data caching mechanism with different sharing options among the concurrent flows}.
-8. **Data_Cache_Sharing_Mode:** the sharing mode of the DRAM data cache (buffer) among the concurrently running I/O flows when an NVMe host interface is used. Range = {SHARED, EQUAL_PARTITIONING}.
-9. **Data_Cache_Capacity:** the size of the DRAM data cache in bytes. Range = {all positive integers}
-10. **Data_Cache_DRAM_Row_Size:** the size of the DRAM rows in bytes. Range = {all positive power of two numbers}.
-11. **Data_Cache_DRAM_Data_Rate:** the DRAM data transfer rate in MT/s. Range = {all positive integer values}.
-12. **Data_Cache_DRAM_Data_Burst_Size:** the number of bytes that are transferred in one DRAM burst (depends on the number of DRAM chips). Range = {all positive integer values}.
-13. **Data_Cache_DRAM_tRCD:** the value of the timing parameter tRCD in nanoseconds used to access DRAM in the data cache. Range = {all positive integer values}.
-14. **Data_Cache_DRAM_tCL:** the value of the timing parameter tCL in nanoseconds used to access DRAM in the data cache. Range = {all positive integer values}.
-15. **Data_Cache_DRAM_tRP:** the value of the timing parameter tRP in nanoseconds used to access DRAM in the data cache. Range = {all positive integer values}.
-16. **Address_Mapping:** the logical-to-physical address mapping policy implemented in the Flash Translation Layer (FTL). Range = {PAGE_LEVEL, HYBRID}.
-17. **Ideal_Mapping_Table:** if mapping is ideal, table is enabled in which all address translations entries are always in CMT (i.e., CMT is infinite in size) and thus all adddress translation requests are always successful (i.e., all the mapping entries are found in the DRAM and there is no need to read mapping entries from flash)
-18. **CMT_Capacity:** the size of the SRAM/DRAM space in bytes used to cache the address mapping table (Cached Mapping Table). Range = {all positive integer values}.
-19. **CMT_Sharing_Mode:** the mode that determines how the entire CMT (Cached Mapping Table) space is shared among concurrently running flows when an NVMe host interface is used. Range = {SHARED, EQUAL_PARTITIONING}.
-20. **Plane_Allocation_Scheme:** the scheme for plane allocation as defined in Tavakkol et al. [3]. Range = {CWDP, CWPD, CDWP, CDPW, CPWD, CPDW, WCDP, WCPD, WDCP, WDPC, WPCD, WPDC, DCWP, DCPW, DWCP, DWPC, DPCW, DPWC, PCWD, PCDW, PWCD, PWDC, PDCW, PDWC}
-21. **Transaction_Scheduling_Policy:** the transaction scheduling policy that is used in the SSD back end. Range = {OUT_OF_ORDER as defined in the Sprinkler paper [2]}.
-22. **Overprovisioning_Ratio:** the ratio of reserved storage space with respect to the available flash storage capacity. Range = {all positive double precision values}.
-23. **GC_Exect_Threshold:** the threshold for starting Garbage Collection (GC). When the ratio of the free physical pages for a plane drops below this threshold, GC execution begins. Range = {all positive double precision values}.
-24. **GC_Block_Selection_Policy:** the GC block selection policy. Range {GREEDY, RGA *(described in [4] and [5])*, RANDOM *(described in [4])*, RANDOM_P *(described in [4])*, RANDOM_PP *(described in [4])*, FIFO *(described in [6])*}.
-25. **Use_Copyback_for_GC:** used in GC_and_WL_Unit_Page_Level to determine block_manager→Is_page_valid gc_write transaction
-26. **Preemptible_GC_Enabled:** the toggle to enable pre-emptible GC (described in [7]). Range = {true, false}.
-27. **GC_Hard_Threshold:** the threshold to stop pre-emptible GC execution (described in [7]). Range = {all possible positive double precision values less than GC_Exect_Threshold}.
-28. **Dynamic_Wearleveling_Enabled:** the toggle to enable dynamic wear-leveling (described in [9]). Range = {true, false}.
-29. **Static_Wearleveling_Enabled:** the toggle to enable static wear-leveling (described in [9]). Range = {all positive integer values}.
-30. **Static_Wearleveling_Threshold:** the threshold for starting static wear-leveling (described in [9]). When the difference between the minimum and maximum erase count within a memory unit (e.g., plane in flash memory) drops below this threshold, static wear-leveling begins. Range = {true, false}.
-31. **Preferred_suspend_erase_time_for_read:** the reasonable time to suspend an ongoing flash erase operation in favor of a recently-queued read operation. Range = {all positive integer values}.
-32. **Preferred_suspend_erase_time_for_write:** the reasonable time to suspend an ongoing flash erase operation in favor of a recently-queued read operation. Range = {all positive integer values}.
-33. **Preferred_suspend_write_time_for_read:** the reasonable time to suspend an ongoing flash erase operation in favor of a recently-queued program operation. Range = {all positive integer values}.
-34. **Flash_Channel_Count:** the number of flash channels in the SSD back end. Range = {all positive integer values}.
-35. **Flash_Channel_Width:** the width of each flash channel in byte. Range = {all positive integer values}.
-36. **Channel_Transfer_Rate:** the transfer rate of flash channels in the SSD back end in MT/s. Range = {all positive integer values}.
-37. **Chip_No_Per_Channel:** the number of flash chips attached to each channel in the SSD back end. Range = {all positive integer values}.
-38. **Flash_Comm_Protocol:** the Open NAND Flash Interface (ONFI) protocol used for data transfer over flash channels in the SSD back end. Range = {NVDDR2}.
-
-### NAND Flash
-1. **Flash_Technology:** Range = {SLC, MLC, TLC}.
-2. **CMD_Suspension_Support:** the type of suspend command support by flash chips. Range = {NONE, PROGRAM, PROGRAM_ERASE, ERASE}.
-3. **Page_Read_Latency_LSB:** the latency of reading LSB bits of flash memory cells in nanoseconds. Range = {all positive integer values}.
-4. **Page_Read_Latency_CSB:** the latency of reading CSB bits of flash memory cells in nanoseconds. Range = {all positive integer values}.
-5. **Page_Read_Latency_MSB:** the latency of reading MSB bits of flash memory cells in nanoseconds. Range = {all positive integer values}.
-6. **Page_Program_Latency_LSB:** the latency of programming LSB bits of flash memory cells in nanoseconds. Range = {all positive integer values}.
-7. **Page_Program_Latency_CSB:** the latency of programming CSB bits of flash memory cells in nanoseconds. Range = {all positive integer values}.
-8. **Page_Program_Latency_MSB:** the latency of programming MSB bits of flash memory cells in nanoseconds. Range = {all positive integer values}.
-9. **Block_Erase_Latency:** the latency of erasing a flash block in nanoseconds. Range = {all positive integer values}.
-10. **Block_PE_Cycles_Limit:** the PE limit of each flash block. Range = {all positive integer values}.
-11. **Suspend_Erase_Time:** the time taken to suspend an ongoing erase operation in nanoseconds. Range = {all positive integer values}.
-12. **Suspend_Program_Time:** the time taken to suspend an ongoing program operation in nanoseconds. Range = {all positive integer values}.
-13. **Die_No_Per_Chip:** the number of dies in each flash chip. Range = {all positive integer values}.
-14. **Plane_No_Per_Die:** the number of planes in each die. Range = {all positive integer values}.
-15. **Block_No_Per_Plane:** the number of flash blocks in each plane. Range = {all positive integer values}.
-16. **Page_No_Per_Block:** the number of physical pages in each flash block. Range = {all positive integer values}.
-17. **Page_Capacity:** the size of each physical flash page in bytes. Range = {all positive integer values}.
-18. **Page_Metadat_Capacity:** the size of the metadata area of each physical flash page in bytes. Range = {all positive integer values}.
-
-
-## MQSim Workload Definition
-You can define your preferred set of workloads in the XML format. If the specified workload definition file does not exist, MQSim will create a sample workload definition file in XML format for you (i.e., workload.xml). Here is the explanation of the XML attributes and tags for the workload definition file:
-
-1. The entire workload definitions should be embedded within <MQSim_IO_Scenarios></MQSim_IO_Scenarios> tags. You can define different sets of *I/O scenarios* within these tags. MQSim simulates each I/O scenario separately.
-
-2. We call a set of workloads that should be executed together, an *I/O scenario*. An I/O scenario is defined within the <IO_Scenario></IO_Scenario> tags. For example, two different I/O scenarios are defined in the workload definition file in the following way:
-```
-<MQSim_IO_Scenarios>
-	<IO_Scenario>
-	.............
-	</IO_Scenario>
-	<IO_Scenario>
-	.............
-	</IO_Scenario>
-</MQSim_IO_Scenarios>
+pip install numpy pandas matplotlib
 ```
 
-For each I/O scenario, MQSim 1) rebuilds the Host and SSD Drive model and executes the scenario to completion, and 2) creates an output file and writes the simulation results to it. For the example mentioned above, MQSim builds the Host and SSD Drive models twice, executes the first and second I/O scenarios, and finally writes the execution results into the workload_scenario_1.xml and workload_scenario_2.xml files, respectively.
+## 3. Dataset and Trace Preparation
 
-You can define up to 8 different workloads within each IO_Scenario tag. Each workload could either be a disk trace file that has already been collected on a real system or a synthetic stream of I/O requests that are generated by MQSim's request generator.
+`runs/fig6/` holds the generated traces and is the default trace directory of `scripts/run.sh`. Experiment results go to separate directories (`runs/Fig4_FIO`, `runs/Fig6_TPC-C`, ...).
 
-### Defining a Trace-based Workload
-You can define a trace-based workload for MQSim, using the <IO_Flow_Parameter_Set_Trace_Based> XML tag. Currently, MQSim can execute ASCII disk traces define in [8] in which each line of the trace file has the following format:
-1.Request_Arrival_Time 2.Device_Number 3.Starting_Logical_Sector_Address 4.Request_Size_In_Sectors 5.Type_of_Requests[0 for write, 1 for read]
+### 3.1 FIO Workload
 
-The following parameters are used to define a trace-based workload:
-1. **Priority_Class:** the priority class of the I/O queue associated with this I/O request. Range = {URGENT, HIGH, MEDIUM, LOW}.
-2. **Device_Level_Data_Caching_Mode:** the type of on-device data caching for this flow. Range={WRITE_CACHE, READ_CACHE, WRITE_READ_CACHE, TURNED_OFF}. If the caching mechanism mentioned above is set to SIMPLE, then only WRITE_CACHE and TURNED_OFF modes could be used.
-3. **Channel_IDs:** a comma-separated list of channel IDs that are allocated to this workload. This list is used for resource partitioning. If there are C channels in the SSD (defined in the SSD configuration file), then the channel ID list should include values in the range 0 to C-1. If no resource partitioning is required, then all workloads should have channel IDs 0 to C-1.
-4. **Chip_IDs:** a comma-separated list of chip IDs that are allocated to this workload. This list is used for resource partitioning. If there are W chips in each channel (defined in the SSD configuration file), then the chip ID list should include values in the range 0 to W-1. If no resource partitioning is required, then all workloads should have chip IDs 0 to W-1.
-5. **Die_IDs:** a comma-separated list of chip IDs that are allocated to this workload. This list is used for resource partitioning. If there are D dies in each flash chip (defined in the SSD configuration file), then the die ID list should include values in the range 0 to D-1. If no resource partitioning is required, then all workloads should have die IDs 0 to D-1.
-6. **Plane_IDs:** a comma-separated list of plane IDs that are allocated to this workload. This list is used for resource partitioning. If there are P planes in each die (defined in the SSD configuration file), then the plane ID list should include values in the range 0 to P-1. If no resource partitioning is required, then all workloads should have plane IDs 0 to P-1.
-7. **Initial_Occupancy_Percentage:** the percentage of the storage space (i.e., logical pages) that is filled during preconditioning. Range = {all integer values in the range 1 to 100}.
-8. **File_Path:** the relative/absolute path to the input trace file.
-9. **Percentage_To_Be_Executed:** the percentage of requests in the input trace file that should be executed. Range = {all integer values in the range 1 to 100}.
-10. **Relay_Count:** the number of times that the trace execution should be repeated. Range = {all positive integer values}.
-11. **Time_Unit:** the unit of arrival times in the input trace file. Range = {PICOSECOND, NANOSECOND, MICROSECOND}
+Fig 4 uses MQSim's synthetic generator, configured by `atc19/WL_FIO_RND_4KB_Mixed_QD16.xml`. No trace is needed.
 
-### Defining a Synthetic Workload
-You can define a synthetic workload for MQSim, using the <IO_Flow_Parameter_Set_Synthetic> XML tag. 
+### 3.2 TPC-C Trace
 
-The following parameters are used to define a trace-based workload:
-1. **Priority_Class:** same as trace-based parameters mentioned above.
-2. **Device_Level_Data_Caching_Mode:** same as trace-based parameters mentioned above.
-3. **Channel_IDs:** same as trace-based parameters mentioned above.
-4. **Chip_IDs:** same as trace-based parameters mentioned above.
-5. **Die_IDs:** same as trace-based parameters mentioned above.
-6. **Plane_IDs:** same as trace-based parameters mentioned above.
-7. **Initial_Occupancy_Percentage:** same as trace-based parameters mentioned above.
-8. **Working_Set_Percentage:** the percentage of available logical storage space that is accessed by generated requests. Range = {all integer values in the range 1 to 100}.
-9. **Synthetic_Generator_Type:** determines the way that the stream of requests is generated. Currently, there are two modes for generating consecutive requests, 1) based on the average bandwidth of I/O requests, or 2) based on the average depth of the I/O queue. Range = {BANDWIDTH, QUEUE_DEPTH}.
-10. **Read_Percentage:** the ratio of read requests in the generated flow of I/O requests. Range = {all integer values in the range 1 to 100}.
-11. **Address_Distribution:** the distribution pattern of addresses in the generated flow of I/O requests. Range = {STREAMING, RANDOM_UNIFORM, RANDOM_HOTCOLD, MIXED_STREAMING_RANDOM}.
-12. **Percentage_of_Hot_Region:** if RANDOM_HOTCOLD is set for address distribution, then this parameter determines the ratio of the hot region with respect to the entire logical address space. Range = {all integer values in the range 1 to 100}.
-13. **Generated_Aligned_Addresses:** the toggle to enable aligned address generation. Range = {true, false}.
-14. **Address_Alignment_Unit:** the unit that all generated addresses must be aligned to in sectors (i.e. 512 bytes). Range = {all positive integer values}.
-15. **Request_Size_Distribution:** the distribution pattern of request sizes in the generated flow of I/O requests. Range = {FIXED, NORMAL}.
-16. **Average_Request_Size:** average size of generated I/O requests in sectors (i.e. 512 bytes). Range = {all positive integer values}.
-17. **Variance_Request_Size:** if the request size distribution is set to NORMAL, then this parameter determines the variance of I/O request sizes in sectors. Range = {all non-negative integer values}.
-18. **Seed:** the seed value that is used for random number generation. Range = {all positive integer values}.
-19. **Average_No_of_Reqs_in_Queue:** average number of I/O requests enqueued in the host-side I/O queue (i.e., the intensity of the generated flow). This parameter is used in QUEUE_DEPTH mode of request generation. Range = {all positive integer values}.
-20. **Bandwidth:** the average bandwidth of I/O requests (i.e., the intensity of the generated flow) in bytes per seconds. MQSim uses this parameter in BANDWIDTH mode of request generation.
-21. **Stop_Time:** defines when to stop generating I/O requests in nanoseconds.
-22. **Total_Requests_To_Generate:** if Stop_Time is set to zero, then MQSim's request generator considers Total_Requests_To_Generate to decide when to stop generating I/O requests.
+Fig 6 uses the TPC-C disk traces from SNIA IOTTA (http://iotta.snia.org/traces/131). The paper does not say which segments or disks it used or how they were combined, so the following choices are ours (implemented in `scripts/trace/trace_handler.py` and `scripts/trace/merge_traces.sh`):
 
+- Segments: `W2K8.TPCC.10-19-2007.04-01-PM.trace.csv.bz2` (143.1 s) and `W2K8.TPCC.10-19-2007.04-03-PM.trace.csv.bz2` (226.6 s), two consecutive recordings.
+- Disks 0 to 15 are kept; disks 16 and above are OS and tracing I/O.
+- Arrival time = ETW `TimeStamp - ElapsedTime` (ETW records completion time). Events are re-sorted by arrival time.
+- The 240 GB logical space is split into 16 equal regions (15.01 GB each). Disk *i* uses region *i*, and offsets beyond the region wrap around.
+- Request sizes are rounded up to whole sectors, and addresses are not 4KB aligned.
+- The two segments are joined in recording order, 20 us apart, keeping the timing within each segment.
 
-## Analyze MQSim's XML Output
-You can use an XML processor to easily read and analyze an MQSim output file. For example, you can open an MQSim output file in MS Excel. Then, MS Excel shows a set of options and you should choose "Use the XML Source task pane". The XML file is processed in MS Excel and a task pane is shown with all output parameters listed in it. In the task pane on the right, you see different types of statistics available in the MQSim's output file. To read the value of a parameter, you should:<br />
-1. Drag and drop that parameter from the task source pane to the Excel sheet.,<br />
-2. Right click on the cell that you have dropped the parameter and select *XML* > *Refresh XML Data* from the drop-down menue.
+The trace is built in Section 5.1. `merge_traces.sh` converts each segment into `runs/fig6/segs/` (kept for reuse) and checks the merged file for line count, increasing timestamps and address range. Resulting trace `runs/fig6/tpcc_0401_0403.trace`:
 
-The parameters used to define the output file of the simulator are divided into categories:
+| Property | Value |
+|---|---|
+| Lines | 17,903,682 (MQSim executes the first 90%: 16,113,313 requests) |
+| Length | 369.7 s, about 48,400 IOPS |
+| Reads | 65.0% |
 
-### Host
-For each defined IO_Flow, the following parameters are shown:
-1. **Name:** The name of the IO flow, e.g. Host.IO_Flow.Synth.No_0
-2. **Request_Count:** The total number of requests from this IO_flow.
-3. **Read_Request_Count:** The total number of read requests from this IO_flow.
-4. **Write_Request_Count:** The total number of write requests from this IO_flow.
-5. **IOPS:** The number of IO operations per second, i.e. how many requests are served per second.
-6. **IOPS_Read:** The number of read IO operations per second.
-7. **IOPS_Write:** The number of write IO operations per second.
-8. **Bytes_Transferred:** The total number of data bytes transferred across the interface.
-9. **Bytes_Transferred_Read:** The total number of data bytes read from the SSD Device.
-10. **Bytes_Transferred_write:** The total number of data bytes written to the SSD Device.
-11. **Bandwidth:** The total bandwidth delivered by the SSD Device in bytes per second.
-12. **Bandwidth_Read:** The total read bandwidth delivered by the SSD Device in bytes per second.
-13. **Bandwidth_Write:** The total write bandwidth delivered by the SSD Device in bytes per second.
-14. **Device_Response_Time:** The average SSD device response time for a request, in nanoseconds. This is defined as the time between enqueueing the request in the I/O submission queue, and removing it from the I/O completion queue.
-15. **Min_Device_Response_Time:** The minimum SSD device response time for a request, in nanoseconds. 
-16. **Max_Device_Response_Time:** The maximum SSD device response time for a request, in nanoseconds.
-17. **End_to_End_Request_Delay:** The average delay between generating an I/O request and receiving a corresponding answer. This is defined as the difference between the request arrival time, and its removal time from the I/O completion queue. Note that the request arrival_time is the same as the request enqueue_time, when using the multi-queue properties of NVMe drives.
-18. **Min_End_to_End_Request_Delay:** The minimum end-to-end request delay.
-19. **Max_End_to_End_Request_Delay:** The maximum end-to-end request delay.
+### 3.3 R/W Burst Trace
 
-### SSDDevice
-The output parameters in the SSDDevice category contain values for:
-1. Average transaction times at a lower abstraction level (SSDDevice.IO_Stream)
-2. Statistics for the flash transaction layer (FTL)
-3. Statistics for each queue in the SSD's internal flash Transaction Scheduling Unit (TSU): In the TSU exists a User_Read_TR_Queue, a User_Write_TR_Queue, a Mapping_Read_TR_Queue, a Mapping_Write_TR_Queue, a GC_Read_TR_Queue, a GC_Write_TR_queue, a GC_Erase_TR_Queue for each combination of channel and package.
-4. For each package: the fraction of time in the exclusive memory command execution, exclusive data transfer, overlapped memory command execution and data transfer, and idle mode.
+This trace is our own construction. It investigates the combined effect of higher read density and bursty arrivals on Ideal-ES tail latency. It does not attempt to reproduce the authors' workload, which is unknown. The R/W burst run differs from the Fig 6 Ideal-ES run only in this trace: binary and configuration are the same.
 
+Starting from `tpcc_0401_0403.trace`, three modifications are applied:
 
-## References
-[1] A. Tavakkol et al., "MQSim: A Framework for Enabling Realistic Studies of Modern Multi-Queue SSD Devices," FAST, pp. 49 - 66, 2018.
+1. **Read bursts**: the time axis is cut into 3 ms windows, and a random 1% of them are selected (seed 20261209, 1,245 windows). Reads arriving in a selected window are moved to the window start.
+2. **Increased read density**: every read gets 3 copies, so the number of reads is four times the original. The copies are spread evenly over the trace and are not moved into bursts.
+3. **Write bursts**: writes arriving within 9 ms after a selected window start are moved to that start.
 
-[2] M. Jung and M. T. Kandemir, "Sprinkler: Maximizing Resource Utilization in Many-chip Solid State Disks," HPCA, pp. 524-535, 2014.
+The trace is built in Section 5.4. `burst_trace.py` first writes an intermediate trace in which reads and writes of the selected 3 ms windows are moved. `writeburst_origburst.py` then builds the final trace from the original and the intermediate traces and checks it against them.
 
-[3] A. Tavakkol  et al., "Performance Evaluation of Dynamic Page Allocation Strategies in SSDs," ACM TOMPECS, pp. 7:1--7:33, 2016.
+Resulting trace `runs/fig6/tpcc_0401_0403_rd4_origburst3ms1pct_w9ms.trace`: 52,990,460 lines.
 
-[4] B. Van Houdt, "A Mean Field Model for a Class of Garbage Collection Algorithms in Flash-based Solid State Drives," SIGMETRICS, pp. 191-202, 2013.
+## 4. Experimental Configuration
 
-[5] Y. Li et al., "Stochastic Modeling of Large-Scale Solid-State Storage Systems: Analysis, Design Tradeoffs and Optimization," SIGMETRICS, pp. 179-190, 2013.
+`scripts/run.sh` copies the XML files below into one directory per scheme and changes only the fields listed as "set by `run.sh`".
 
-[6] P. Desnoyers, "Analytic Modeling of SSD Write Performance", SYSTOR, pp. 12:1-12:10, 2012.
+### 4.1 SSD Configuration
 
-[7] J. Lee et al., "Preemptible I/O Scheduling of Garbage Collection for Solid State Drives," Vol. 32, No. 2, pp. 247-260, 2013.
+`atc19/LowLatency-SSD_240GB-Config.xml` (authors' file):
 
-[8] J. S. Bucy et al., "The DiskSim Simulation Environment Version 4.0 Reference Manual", CMU Tech Rep. CMU-PDL-08-101, 2008.
+| Parameter | Value |
+|---|---|
+| Geometry | 4 channels x 4 chips, 1 die, 8 planes, 683 blocks/plane, 768 pages/block, 4 KB pages |
+| Flash timing | read 3.3 us, program 108 us, erase 5 ms |
+| Erase suspension | `Suspend_Erase_Time` 100 us |
+| Over-provisioning | 0.127 (240 GB logical) |
+| Mapping | page-level, CWDP plane allocation |
+| GC | greedy victim selection, `GC_Exec_Threshold` 0.1, `GC_Hard_Threshold` 0.05, preemptible GC disabled |
+| DRAM cache | 64 MB, `ADVANCED` caching mechanism, shared |
+| Host interface | NVMe, PCIe 4 lanes x 1 GB/s, `IO_Queue_Depth` 65535 |
+| `Queue_Fetch_Size` | authors' file: 512, **our experiments: 65535** (set by `run.sh`, default `QFETCH=65535`) |
+| Chip buffer (`CHIP_BUFFER_SIZE`, `Sim_Defs.h`) | 2048 entries per chip |
+| Back-pressure budget (`BACK_PRESSUER_BUF_MAG`, `Sim_Defs.h`) | 128, i.e. 131,072 sectors |
+| Erase step (`ERS_TIME_PER_LOOP`, `Sim_Defs.h`) | 1 ms, so a 5 ms erase has five steps |
 
-[9] Micron Technology, Inc., "Wear Leveling in NAND Flash Memory", Application Note AN1822, 2010.
+Rows marked `Sim_Defs.h` are compile-time parameters; all other rows come from the XML file.
+
+### 4.2 Workload Configuration
+
+| | Fig 4 (`atc19/WL_FIO_RND_4KB_Mixed_QD16.xml`) | Fig 6 (`atc19/WL_tpcc.xml`) |
+|---|---|---|
+| Requests | 4 KB, 70% read, uniform random, aligned | TPC-C trace |
+| Arrival | QD16, closed loop | trace timestamps, open loop |
+| Length | 600 s | 90% of the trace (`Percentage_To_Be_Executed`), 1 round (`Relay_Count`, set by `run.sh`) |
+| Initial occupancy | 99% in the XML; MQSim lowers it to 90% for synthetic workloads | 70% (set by `run.sh`, default `OCC=70`) |
+| Caching mode | `WRITE_CACHE` | `WRITE_CACHE` |
+| Seed | 798 | n/a |
+
+For the TPC-C runs, `run.sh` links the selected trace into each run directory under the name the XML expects (`tpcc_16disk_small.trace`).
+
+### 4.3 Erase Suspension Policies
+
+The policies are selected by macros in `src/sim/Sim_Defs.h` (set by `build.sh`). The behavior below is that of the released code with our build settings.
+
+| Name in figures | Binary and argument | Behavior in the code |
+|---|---|---|
+| Baseline | `MQSim_BASE_FIXALL` | Erases are never suspended (`ERS_CANCEL_ENABLE` false). |
+| ES | `MQSim_ESP_FIXALL` | Suspends at any point. The read pays `Suspend_Erase_Time` (100 us). The erase keeps its progress, but every resume adds 100 us before it progresses again, and a suspension within that time makes no progress. |
+| I-ES | `MQSim_IES_FIXALL` | Suspends immediately. The read pays 100 us. The progress of the interrupted 1 ms step is lost: the remaining time is rounded up to the next step boundary. |
+| D-ES | `MQSim_DES_FIXALL 0` | The suspension takes effect at the end of the current 1 ms step, so no progress is lost but the read waits up to one step. No suspension during the last step, so a 5 ms erase is suspended at most four times. |
+| T-ES | `MQSim_DES_FIXALL 64` | Behaves like I-ES until the oldest write waiting for a DRAM slot has waited 64 ms (checked when a new request arrives), then all chips use D-ES until that write completes. |
+| Ideal-ES | `MQSim_IDEAL_FIXALL` | Suspends at any point with zero suspension latency and no lost progress. |
+
+Common rules for all suspending policies: only host reads trigger a suspension (GC reads do not), a chip with a command already suspended is not suspended again, and an erase that would finish within `Preferred_suspend_erase_time_for_read` (100 us) is not suspended, except under Ideal-ES.
+
+Differences between the paper's description and the released implementation:
+
+- **ES**: the paper's Table 1 lists a 100 us erase suspension penalty. The released ES (`MQSim_ES`) charges it only to the read, and a resume costs nothing. Our ES (`MQSim_ESP`) adds the 100 us penalty to every resume.
+
+### 4.4 Simulator Modifications (`FIXALL`)
+
+`FIXALL=1` enables the following fixes for bugs we found in the released code. Each is a macro in `src/sim/Sim_Defs.h` that defaults to `false`, so the original behavior can still be built.
+
+| Option | Macro | Fix |
+|---|---|---|
+| `FIX` | `FIX_CHIP_BUFFER_MERGE` | A write to an LPA already in the chip buffer is merged instead of losing its sectors (sub-page writes only, as in TPC-C). |
+| `FIX` | `FIX_PARTIAL_READ_CHECK` | A read partly covered by the cache gets the same GC-lock and mapping check as a cache miss. |
+| `FIXW` | `FIX_BARRIER_WRITE_REDISPATCH` | A write parked behind a GC barrier is resubmitted on unlock instead of deleted, so its back-pressure budget is released and does not leak over the run. |
+| `FIXR` | `FIX_BARRIER_READ_REDISPATCH` | A read parked behind a GC barrier is resubmitted on unlock instead of lost. |
+| `FIXG` | `FIX_GC_RESUME_SUBMIT_ERASE` | A resumed GC submits its erase, which avoids leaked GC slots and deadlocks. |
+| `FIXO` | `FIX_OVERFULL_RESUME_BARRIER` | A write resumed after its plane ran out of space respects the GC barrier, which avoids the "Inconsistency found when moving a page for GC/WL!" abort (requires `FIXW`). |
+| `FIXU` | `FIX_USER_READ_PRIORITY` | Host reads are queued ahead of update reads for partial-page writes, which avoids ms-scale read delays not caused by erases. |
+| `FIXL` | `FIX_DESTAGE_LIST_LEAK` | Frees a list leaked on every destage call. No behavior change. |
+| `FIXD` | `FIX_VIRTUAL_DTORS` | Virtual destructors, so runs exit normally instead of with SIGTRAP (exit code 133). Results are unchanged. |
+
+## 5. Reproduction Procedure
+
+Run the steps in order from a fresh clone. Simulation and analysis are separate steps: start a simulation, wait until it has finished, then run the analysis.
+
+`scripts/run.sh` prepares one directory per scheme under `OUT`, runs up to `JOBS` schemes in parallel (default 2), and skips a scheme whose `stdout.txt` already shows a finished or aborted run (delete that `stdout.txt` to rerun). `scripts/analysis.py` reads the per-request logs, writes `tail_latency.csv` and draws the figure.
+
+The commands below use `caffeinate -i`, which keeps macOS awake during long runs. On Linux and WSL, drop `caffeinate -i` and disable sleep in the power settings instead.
+
+### 5.1 Preparation
+
+**Build the binaries.** `scripts/build.sh` builds one binary per scheme into `bin/`. It sets the compile-time macros in `src/sim/Sim_Defs.h`, runs `make`, copies the result to `bin/MQSim_<scheme><suffix>`, and always restores `Sim_Defs.h` afterwards. An existing binary is never overwritten, so delete it to rebuild. Build output goes to `bin/build_<scheme><suffix>.log`. All experiments in this README use the binaries with every bug fix enabled (`FIXALL=1`, see Section 4.4):
+
+```
+mkdir -p runs
+FIXALL=1 ONLY="BASE ESP IES DES IDEAL" bash scripts/build.sh
+```
+
+This produces `bin/MQSim_BASE_FIXALL`, `bin/MQSim_ESP_FIXALL`, `bin/MQSim_IES_FIXALL`, `bin/MQSim_DES_FIXALL` and `bin/MQSim_IDEAL_FIXALL`. T-ES has no separate binary: it is `MQSim_DES_FIXALL` run with a timeout argument. The R/W burst experiment uses the same `MQSim_IDEAL_FIXALL` as Fig 6.
+
+**Build the TPC-C trace.** Download the two TPC-C segments (Section 3.2) into `traces/`, then:
+
+```
+mkdir -p traces
+# place W2K8.TPCC.10-19-2007.04-01-PM.trace.csv.bz2 and W2K8.TPCC.10-19-2007.04-03-PM.trace.csv.bz2 in traces/
+SEGS="04-01 04-03" NAME=0401_0403 bash scripts/trace/merge_traces.sh
+```
+
+The TPC-C trace is only needed for Sections 5.3 and 5.4.
+
+### 5.2 Reproducing Figure 4 (FIO)
+
+```
+nohup caffeinate -i env WORKLOAD=fio VARIANT=_FIXALL SCHEMES="BASE ESP IES DES TES IDEAL" \
+    bash scripts/run.sh > runs/Fig4_FIO.log 2>&1 &
+```
+
+After the run log ends with `>> all done`:
+
+```
+python3 scripts/analysis.py --dir runs/Fig4_FIO --schemes "BASE ESP IES DES TES IDEAL"
+```
+
+### 5.3 Reproducing Figure 6 (TPC-C)
+
+```
+nohup caffeinate -i env WORKLOAD=tpcc VARIANT=_FIXALL SCHEMES="BASE ESP IES DES TES IDEAL" \
+    bash scripts/run.sh > runs/Fig6_TPC-C.log 2>&1 &
+```
+
+I-ES is by far the slowest scheme on TPC-C (about 14 hours on our machine; the other schemes take minutes). After the run log ends with `>> all done`:
+
+```
+python3 scripts/analysis.py --dir runs/Fig6_TPC-C --schemes "BASE ESP IES DES TES IDEAL" --title "TPC-C"
+```
+
+### 5.4 R/W Burst Experiment
+
+Build the R/W burst trace (Section 3.3) from the TPC-C trace:
+
+```
+cd runs/fig6
+python3 ../../scripts/trace/burst_trace.py tpcc_0401_0403.trace tpcc_0401_0403_burst3ms1pct.trace \
+    --window-us 3000 --frac 0.01 --seed 20261209 --executed-lines 16113313
+python3 ../../scripts/trace/writeburst_origburst.py tpcc_0401_0403.trace tpcc_0401_0403_burst3ms1pct.trace \
+    tpcc_0401_0403_rd4_origburst3ms1pct_w9ms.trace --m 4 --window-us 3000 --write-window-us 9000 \
+    --frac 0.01 --seed 20261209
+cd ../..
+```
+
+Then run Ideal-ES on it:
+
+```
+nohup caffeinate -i env WORKLOAD=tpcc TRACE=tpcc_0401_0403_rd4_origburst3ms1pct_w9ms.trace \
+    VARIANT=_FIXALL SCHEMES="IDEAL" OUT=runs/Fig6_TPC-C_rd4ob_w9ms_fixall \
+    bash scripts/run.sh > runs/Fig6_TPC-C_rd4ob_w9ms_fixall.log 2>&1 &
+```
+
+After both this run and the Fig 6 run have finished, draw Fig 6 with the R/W burst result as an extra scheme (`RWB`):
+
+```
+mkdir -p runs/Fig6_TPC-C_RWburst
+for s in BASE ESP IES DES TES IDEAL; do ln -s ../Fig6_TPC-C/$s runs/Fig6_TPC-C_RWburst/$s; done
+ln -s ../Fig6_TPC-C_rd4ob_w9ms_fixall/IDEAL runs/Fig6_TPC-C_RWburst/RWB
+python3 scripts/analysis.py --dir runs/Fig6_TPC-C_RWburst --schemes "BASE ESP IES DES TES IDEAL RWB" --title "TPC-C + R/W burst"
+```
+
+## 6. Experimental Results
+
+Files produced by each experiment:
+
+| File | Content |
+|---|---|
+| `runs/<experiment>.log` | `run.sh` output: start and end of each scheme and its completion status |
+| `<OUT>/<scheme>/stdout.txt` | MQSim output, including the request counts and erase-suspension counters |
+| `<OUT>/<scheme>/<workload>.IO_Flow.No_0.log_read` / `log_write` | one line per request: completion time (us), latency (us), size, LBA, arrival and enqueue time (ns) |
+| `<OUT>/tail_latency.csv` | 99.9% / 99.99% / 99.999% / Max read and write latency per scheme, plus erase-suspension counters |
+| `<OUT>/<OUT name>_tail_latency.png` / `.pdf` | the figure |
+| `<OUT>/cache/` | latency histograms cached by `analysis.py` (recomputed when a log changes) |
+
+## 8. References
+
+- S. Kim, J. Bae, H. Jang, W. Jin, J. Gong, S. Lee, T. J. Ham, J. W. Lee. "Practical Erase Suspension for Modern Low-latency SSDs." USENIX ATC '19. https://www.usenix.org/conference/atc19/presentation/kim-shine
+- Authors' simulator: https://github.com/SNU-ARC/MQSim-Practical-ERS-SUS
+- MQSim: https://github.com/CMU-SAFARI/MQSim
+- SNIA IOTTA TPC-C traces: http://iotta.snia.org/traces/131
