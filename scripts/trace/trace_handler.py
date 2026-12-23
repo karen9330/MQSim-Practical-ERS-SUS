@@ -1,29 +1,25 @@
 #!/usr/bin/env python3
 """
-把 SNIA IOTTA #131 的 TPC-C ETW trace (W2K8.TPCC.*.trace.csv.bz2) 轉成 MQSim 的 ASCII trace
+Convert a SNIA IOTTA #131 TPC-C ETW trace (W2K8.TPCC.*.trace.csv.bz2) into an MQSim ASCII trace (Fig 6).
 
-MQSim trace 格式 (src/host/ASCII_Trace_Definition.h), 每行 5 欄、空白分隔：
-    <到達時間(ns)> <裝置編號> <起始 LBA(sector)> <大小(sector)> <類型: 0=寫, 1=讀>
+MQSim trace format (src/host/ASCII_Trace_Definition.h), 5 space-separated columns:
+    <arrival (ns)> <device> <start LBA (sector)> <size (sectors)> <type: 0 = write, 1 = read>
 
-處理方式：
-  1. 只取 DiskRead / DiskWrite 事件, 且 DiskNum 在 --disks 內 (預設 0-15; 16、17 是 OS 與錄 trace 本身的 I/O)
-  2. 到達時間 = TimeStamp - ElapsedTime (ETW 的 TimeStamp 是完成時間), 單位 µs
-     依到達時間重新排序 (MQSim 要求時間單調遞增), 從 0 開始, 再 x1000 轉成 ns
-     MQSim 實際上不看 XML 的 Time_Unit, 一律當成 ns
-  3. 位址: SSD 邏輯空間切成 N 等份 (N = 選取的硬碟數）, 第 i 顆硬碟用第 i 份,
-     offset(byte)/512 轉成 sector 後, 超出該份大小就取 modulo
-  4. 大小: IOSize(byte)/512, 至少 1 個 sector
-  5. 加 --align 時（預設不加）：起點往下對齊 4KB, 大小往上補到 4KB 的倍數, 讀寫都一樣
-     這是我們自己的處理, 論文沒有提到
+Conversion:
+  1. Keep DiskRead / DiskWrite events of the disks in --disks (default 0-15; 16+ are OS and tracing I/O).
+  2. Arrival = TimeStamp - ElapsedTime (ETW records completion time), in us; events are re-sorted,
+     shifted to start at 0 and converted to ns.
+  3. Address: the SSD logical space is split into one equal region per disk; disk i uses region i and
+     offsets beyond the region wrap around (modulo).
+  4. Size: bytes / 512, rounded up, at least 1 sector.
+  5. --align (off by default): start rounded down and size rounded up to 4KB (our choice, not in the paper).
 
-排序用串流方式: 檔案大致依完成時間排序, 用一個 heap 暫存 --window 秒內的事件
-比目前讀到的時間早超過 window 的才輸出, 不用把整個檔案讀進記憶體
-少數 ElapsedTime 比 window 還長的事件會遲到, 這些會被夾到上一筆輸出的時間, 並在最後統計中回報
+Sorting streams the file through a heap that holds --window seconds of events. Events later than the window
+are clamped to the previous output time and counted in the summary.
 
-用法：
-  python3 scripts/trace/trace_handler.py traces/W2K8.TPCC.10-19-2007.04-01-PM.trace.csv.bz2 \
-      -o runs/fig6/tpcc_16disk_small.trace
-  # 只取前 60 秒：加 --duration 60
+Usage:
+  python3 scripts/trace/trace_handler.py traces/W2K8.TPCC.10-19-2007.04-01-PM.trace.csv.bz2 -o runs/fig6/segs/04-01.trace
+  --duration 60   keep only the first 60 s
 """
 import argparse
 import heapq
@@ -45,8 +41,8 @@ def logical_sectors_from_config(path):
     dev = root.find("Device_Parameter_Set")
     fl = dev.find("Flash_Parameter_Set")
     g = lambda node, tag: float(node.find(tag).text)
-    # 和 MQSim 的 Logical_Address_Partitioning_Unit.cpp:137 一樣：每個 plane 各自取整數再加總
-    # （先算全部再取整數會多出 32 個 sector，那些位址在 MQSim 裡會被 modulo 繞回前面）
+    # same as MQSim Logical_Address_Partitioning_Unit.cpp:137: round per plane, then sum
+    # (rounding the total gives 32 extra sectors that MQSim wraps back to the start)
     planes = int(g(dev, "Flash_Channel_Count") * g(dev, "Chip_No_Per_Channel")
                  * g(fl, "Die_No_Per_Chip") * g(fl, "Plane_No_Per_Die"))
     sectors_per_page = g(fl, "Page_Capacity") / SECTOR
@@ -56,7 +52,7 @@ def logical_sectors_from_config(path):
 
 
 def parse_disks(spec):
-    """'0-15' 或 '0,1,2,9-15' -> 排序過的 list"""
+    """'0-15' or '0,1,2,9-15' -> sorted list"""
     out = set()
     for part in spec.split(","):
         part = part.strip()
@@ -88,49 +84,48 @@ EVENT_RE = re.compile(rb"^\s*Disk(Read|Write),")
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("input", help="W2K8.TPCC.*.trace.csv.bz2（或已解壓的 .csv）")
-    ap.add_argument("-o", "--output", default="tpcc_16disk_small.trace", help="輸出的 MQSim trace 路徑")
+    ap.add_argument("input", help="W2K8.TPCC.*.trace.csv.bz2 (or the decompressed .csv)")
+    ap.add_argument("-o", "--output", default="tpcc_16disk_small.trace", help="output MQSim trace path")
     ap.add_argument("--config", default=os.path.join(os.path.dirname(__file__), "..", "..", "atc19",
                                                       "LowLatency-SSD_240GB-Config.xml"),
-                    help="SSD config XML，用來計算邏輯容量")
+                    help="SSD config XML, used for the logical capacity")
     ap.add_argument("--logical-sectors", type=int, default=None,
-                    help="直接指定 SSD 邏輯容量（sector 數），會覆蓋 --config 算出的值")
-    ap.add_argument("--disks", default="0-15", help="要保留的 DiskNum，例如 0-15 或 0-7,9-15")
+                    help="SSD logical capacity in sectors (overrides --config)")
+    ap.add_argument("--disks", default="0-15", help="DiskNum values to keep, e.g. 0-15 or 0-7,9-15")
     ap.add_argument("--duration", type=float, default=None,
-                    help="只輸出前幾秒（trace 時間），預設整個檔案")
+                    help="keep only the first N seconds of trace time (default: whole file)")
     ap.add_argument("--window", type=float, default=10.0,
-                    help="重新排序的暫存視窗（秒），預設 10")
+                    help="re-sort window in seconds, default 10")
     ap.add_argument("--align", action="store_true",
-                    help="起點往下對齊 4KB、大小往上補到 4KB 的倍數（預設不對齊，保留原始位址）")
+                    help="round start down and size up to 4KB (default: keep original addresses)")
     args = ap.parse_args()
 
     disks = parse_disks(args.disks)
     disk_index = {d: i for i, d in enumerate(disks)}
 
     logical = args.logical_sectors or logical_sectors_from_config(args.config)
-    # 保留最後一個 sector 不用：MQSim 的 IO_Flow_Trace_Based::Get_statistics() 遇到
-    # 「請求的最後一個 sector 剛好是裝置最後一個 sector」會陷入無限迴圈
-    region = ((logical - 1) // len(disks)) // SECTORS_PER_PAGE * SECTORS_PER_PAGE  # 對齊 4KB
+    # leave the last sector unused: MQSim's IO_Flow_Trace_Based::Get_statistics() loops forever
+    # when a request ends exactly on the device's last sector
+    region = ((logical - 1) // len(disks)) // SECTORS_PER_PAGE * SECTORS_PER_PAGE  # 4KB aligned
     window_us = int(args.window * 1_000_000)
     duration_us = None if args.duration is None else int(args.duration * 1_000_000)
 
-    print(f"輸入        : {args.input}")
-    print(f"輸出        : {args.output}")
-    print(f"保留硬碟    : {disks}")
-    print(f"SSD 邏輯容量: {logical} sectors ({logical * SECTOR / 1e9:.1f} GB)")
-    print(f"每顆硬碟區段: {region} sectors ({region * SECTOR / 1e9:.2f} GB)")
-    print(f"截取長度    : {'整個檔案' if duration_us is None else f'{args.duration} 秒'}")
-    print(f"對齊 4KB    : {'是' if args.align else '否'}")
+    print(f"Input            : {args.input}")
+    print(f"Output           : {args.output}")
+    print(f"Disks kept       : {disks}")
+    print(f"SSD logical size : {logical} sectors ({logical * SECTOR / 1e9:.1f} GB)")
+    print(f"Region per disk  : {region} sectors ({region * SECTOR / 1e9:.2f} GB)")
+    print(f"Duration         : {'whole file' if duration_us is None else f'{args.duration} s'}")
+    print(f"4KB aligned      : {'yes' if args.align else 'no'}")
     sys.stdout.flush()
 
-    # 統計
     n_lines = 0
     n_events = 0
     n_skipped_disk = defaultdict(int)
     per_disk = defaultdict(lambda: [0, 0, 0])  # [reads, writes, max_end_sector]
-    n_wrapped = 0          # offset 超出區段，取了 modulo
-    n_clamped_end = 0      # 請求跨越區段尾端，起點往前移
-    n_late = 0             # 遲到的事件（時間被夾到上一筆）
+    n_wrapped = 0          # offset beyond the region, wrapped
+    n_clamped_end = 0      # request crossing the region end, start moved back
+    n_late = 0             # late events (time clamped to the previous output)
     n_out = 0
     n_out_read = 0
     first_issue = None
@@ -175,7 +170,7 @@ def main():
                 elapsed = int(f[7])
                 disk = int(f[8])
             except ValueError:
-                continue  # header 區裡欄位名稱那兩行
+                continue  # the two column-name lines in the header
             n_events += 1
 
             if disk not in disk_index:
@@ -184,7 +179,7 @@ def main():
 
             is_read = f[0].strip() == b"DiskRead"
             typ = 1 if is_read else 0
-            sectors = max(1, -(-size // SECTOR))  # 無條件進位
+            sectors = max(1, -(-size // SECTOR))  # round up
             off_sec = offset // SECTOR
             if args.align:
                 off_sec -= off_sec % SECTORS_PER_PAGE
@@ -194,7 +189,7 @@ def main():
             st[0 if is_read else 1] += 1
             st[2] = max(st[2], off_sec + sectors)
 
-            # 位址映射：第 i 顆硬碟 -> 第 i 個區段，超出就取 modulo
+            # address mapping: disk i -> region i, wrap around beyond the region
             if off_sec >= region:
                 n_wrapped += 1
             in_reg = off_sec % region
@@ -208,7 +203,7 @@ def main():
             seq += 1
             max_ts_seen = max(max_ts_seen, ts)
 
-            # 比目前時間早超過 window 的事件已經不會再有更早的進來, 可以輸出
+            # events older than the window can no longer be preceded by new ones
             while heap and heap[0][0] < max_ts_seen - window_us:
                 emit(heapq.heappop(heap))
                 if stop:
@@ -218,11 +213,11 @@ def main():
 
             if n_events % 2_000_000 == 0:
                 rel = 0 if first_issue is None else (last_out_us - first_issue) / 1e6
-                print(f"  已處理 {n_events:,} 個 disk 事件，輸出 {n_out:,} 筆，trace 時間 {rel:.1f}s，"
-                      f"經過 {time.time() - t0:.0f}s")
+                print(f"  {n_events:,} disk events processed, {n_out:,} written, trace time {rel:.1f}s, "
+                      f"elapsed {time.time() - t0:.0f}s")
                 sys.stdout.flush()
 
-        # 檔案讀完, 把 heap 剩下的全部輸出
+        # end of file: flush the heap
         while heap and not stop:
             emit(heapq.heappop(heap))
     finally:
@@ -231,22 +226,21 @@ def main():
             proc.kill()
             proc.wait()
 
-    # 統計
     dur = 0 if first_issue is None else (last_out_us - first_issue) / 1e6
-    print("\n================ 統計 ================")
-    print(f"輸出筆數      : {n_out:,}")
+    print("\n================ Summary ================")
+    print(f"Output lines     : {n_out:,}")
     if n_out:
-        print(f"讀取比例      : {n_out_read / n_out * 100:.1f}%")
-        print(f"trace 長度    : {dur:.1f} 秒，平均 {n_out / max(dur, 1e-9):,.0f} IOPS")
-    print(f"遲到被夾時間  : {n_late:,}（若很多，加大 --window）")
-    print(f"offset 取 modulo: {n_wrapped:,}；跨區段尾端被往前移: {n_clamped_end:,}")
-    print(f"被排除的硬碟  : {dict(sorted(n_skipped_disk.items()))}")
-    print("各硬碟（讀 / 寫 / 最大位址 GB）：")
+        print(f"Read ratio       : {n_out_read / n_out * 100:.1f}%")
+        print(f"Trace length     : {dur:.1f} s, {n_out / max(dur, 1e-9):,.0f} IOPS")
+    print(f"Late (clamped)   : {n_late:,} (increase --window if many)")
+    print(f"Wrapped offsets  : {n_wrapped:,}; moved back at region end: {n_clamped_end:,}")
+    print(f"Excluded disks   : {dict(sorted(n_skipped_disk.items()))}")
+    print("Per disk (reads / writes / max address GB):")
     for d in disks:
         r, w, mx = per_disk[d]
         print(f"  disk {d:2d}: {r:>10,} / {w:>10,} / {mx * SECTOR / 1e9:8.2f}")
-    print(f"經過時間      : {time.time() - t0:.0f} 秒")
-    print("注意：統計是到截取點為止；若有 --duration，各硬碟數字可能包含少量超出截取點但已讀入的事件。")
+    print(f"Elapsed          : {time.time() - t0:.0f} s")
+    print("Note: counts stop at the cut-off; with --duration a few events past it may be included per disk.")
 
 
 if __name__ == "__main__":
