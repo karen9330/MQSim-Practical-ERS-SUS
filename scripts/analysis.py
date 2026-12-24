@@ -218,9 +218,6 @@ def plot(df, schemes, out_base, title, show_max=True, preset=DEFAULT_PRESET, dnf
                         if v > hi:
                             ax.text(xv, hi * 1.06, note[0], ha="center", va="bottom", fontsize=4.2, color="black",
                                     clip_on=False, zorder=4)
-                else:
-                    print(f"  note: {s} {op} has bars above the y limit {hi:g} us ({', '.join(f'{v:g}' for v in clipped)}), "
-                          + ("no preset label" if note is None else f"outside the range of label '{note[0]}', not labeled"))
         # adjacent DNF schemes share one "Did not finish" per group, centered on them
         runs, cur = [], []
         for i, s in enumerate(schemes):

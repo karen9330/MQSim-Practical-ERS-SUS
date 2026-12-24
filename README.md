@@ -175,7 +175,6 @@ This produces `bin/MQSim_BASE_FIXALL`, `bin/MQSim_ESP_FIXALL`, `bin/MQSim_IES_FI
 **Build the TPC-C trace.** Download the two TPC-C segments (Section 3.2) into `traces/`, then:
 
 ```
-mkdir -p traces
 # place W2K8.TPCC.10-19-2007.04-01-PM.trace.csv.bz2 and W2K8.TPCC.10-19-2007.04-03-PM.trace.csv.bz2 in traces/
 SEGS="04-01 04-03" NAME=0401_0403 bash scripts/trace/merge_traces.sh
 ```
