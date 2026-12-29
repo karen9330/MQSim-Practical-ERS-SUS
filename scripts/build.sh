@@ -135,7 +135,7 @@ set_macro() {
   fi
 }
 
-# Arguments: scheme CANCEL CANCEL_TO DEFER_SUS IDEAL_SUS SUS_FAST12 TO_BY_ERASE_AGE [FAST12_RESUME_PENALTY, default false]
+# Arguments: scheme CANCEL CANCEL_TO DEFER_SUS IDEAL_SUS SUS_FAST12 TO_BY_ERASE_AGE [FAST12_RESUME_PENALTY] [LOCAL_TES] [PROGRESS_AWARE] [THRESHOLD]
 build() {
   local scheme=$1 out="$1$SUFFIX"
   if [ -n "$ONLY" ] && ! [[ " $ONLY " == *" $scheme "* ]]; then
@@ -155,6 +155,9 @@ build() {
   set_macro ERS_SUS_FAST12       "$6"
   set_macro ERS_TO_BY_ERASE_AGE  "$7"
   set_macro ERS_FAST12_RESUME_PENALTY "${8:-false}"
+  set_macro ERS_LOCAL_TES_ENABLE "${9:-false}"
+  set_macro ERS_PROGRESS_AWARE_ENABLE "${10:-false}"
+  set_num ERS_PROGRESS_THRESHOLD "${11:-80}"
   set_macro FIX_CHIP_BUFFER_MERGE  "$FIX_VAL"
   set_macro FIX_PARTIAL_READ_CHECK "$FIX_VAL"
   set_macro DBG_STALL_COUNTERS     "$DBG_VAL"
@@ -181,7 +184,7 @@ build() {
   set_macro SET_PRECONDION_TO_UNIFORM_RND true
 
   # print the settings for a quick check
-  grep -E "#define (ERS_CANCEL_ENABLE|ERS_CANCEL_TO_ENABLE|ERS_DEFER_SUS_ENABLE|ERS_TO_BY_ERASE_AGE|ERS_IDEAL_SUS_ENABLE|ERS_SUS_FAST12|ERS_FAST12_RESUME_PENALTY|FIX_CHIP_BUFFER_MERGE|FIX_PARTIAL_READ_CHECK|DBG_STALL_COUNTERS|DBG_BUFFER_STATS|FIX_BARRIER_WRITE_REDISPATCH|FIX_BARRIER_READ_REDISPATCH|FIX_GC_RESUME_SUBMIT_ERASE|FIX_OVERFULL_RESUME_BARRIER|FIX_USER_READ_PRIORITY|FIX_DESTAGE_LIST_LEAK|FIX_VIRTUAL_DTORS|OPT_DESTAGE_SKIP_BLOCKED|DBG_GC_TIMELINE|DBG_NO_REQ_LOG|CHIP_BUFFER_SIZE|BACK_PRESSUER_BUF_MAG|ACT_SIMULATION|ACT_STRESS_CHECK_ENABLE|ACT_MULTI_SERVICE_THREADS|ACT_SERVICE_THREADS|ACT_SMALL_READ_MAG|MULTI_PROCESS_IO_GEN|SET_PRECONDION_TO_UNIFORM_RND)[[:space:]]" "$DEFS"
+  grep -E "#define (ERS_CANCEL_ENABLE|ERS_CANCEL_TO_ENABLE|ERS_DEFER_SUS_ENABLE|ERS_TO_BY_ERASE_AGE|ERS_LOCAL_TES_ENABLE|ERS_PROGRESS_AWARE_ENABLE|ERS_PROGRESS_THRESHOLD|ERS_IDEAL_SUS_ENABLE|ERS_SUS_FAST12|ERS_FAST12_RESUME_PENALTY|FIX_CHIP_BUFFER_MERGE|FIX_PARTIAL_READ_CHECK|DBG_STALL_COUNTERS|DBG_BUFFER_STATS|FIX_BARRIER_WRITE_REDISPATCH|FIX_BARRIER_READ_REDISPATCH|FIX_GC_RESUME_SUBMIT_ERASE|FIX_OVERFULL_RESUME_BARRIER|FIX_USER_READ_PRIORITY|FIX_DESTAGE_LIST_LEAK|FIX_VIRTUAL_DTORS|OPT_DESTAGE_SKIP_BLOCKED|DBG_GC_TIMELINE|DBG_NO_REQ_LOG|CHIP_BUFFER_SIZE|BACK_PRESSUER_BUF_MAG|ACT_SIMULATION|ACT_STRESS_CHECK_ENABLE|ACT_MULTI_SERVICE_THREADS|ACT_SERVICE_THREADS|ACT_SMALL_READ_MAG|MULTI_PROCESS_IO_GEN|SET_PRECONDION_TO_UNIFORM_RND)[[:space:]]" "$DEFS"
 
   make clean > /dev/null
   if ! make -j3 > "bin/build_${out}.log" 2>&1; then
@@ -192,14 +195,20 @@ build() {
   echo ">> built bin/MQSim_${out}"
 }
 
-#            CANCEL CANCEL_TO DEFER_SUS IDEAL_SUS SUS_FAST12 TO_BY_ERASE_AGE
-build  BASE   false  false     false     false     false      false
-build  ES     true   false     false     false     true       false
-build  IES    true   false     false     false     false      false
-build  DES    true   true      true      false     false      false
-build  IDEAL  true   false     false     true      false      false
-build  TESE   true   true      true      false     false      true
-build  ESP    true   false     false     false     true       false           true
+#            CANCEL CANCEL_TO DEFER_SUS IDEAL_SUS SUS_FAST12 TO_BY_ERASE_AGE RESUME_PENALTY LOCAL_TES PROGRESS_AWARE THRESHOLD
+#            若 PROGRESS_AWARE為false 則THRESHOLD的數值不影響模擬結果
+build  BASE  false  false     false     false     false      false           false          false     false          80
+build  ES    true   false     false     false     true       false           false          false     false          80
+build  IES   true   false     false     false     false      false           false          false     false          80
+build  DES   true   true      true      false     false      false           false          false     false          80
+build  IDEAL true   false     false     true      false      false           false          false     false          80
+build  TESE  true   true      true      false     false      true            false          false     false          80
+build  ESP   true   false     false     false     true       false           true           false     false          80
+build  LTES  true   true      true      false     false      true            false          true      false          80
+build  PA60  true   true      true      false     false      true            false          false     true           60
+build  PA70  true   true      true      false     false      true            false          false     true           70
+build  PA80  true   true      true      false     false      true            false          false     true           80
+build  PA90  true   true      true      false     false      true            false          false     true           90
 
 echo "=================================================="
 echo ">> all done:"

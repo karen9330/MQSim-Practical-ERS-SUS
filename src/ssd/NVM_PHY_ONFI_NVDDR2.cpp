@@ -178,7 +178,7 @@ namespace SSD_Components {
 			return true;
 
 #if (ERS_CANCEL_TO_ENABLE)
-		if ( NVM::FlashMemory::Flash_Chip::In_TES_Defer_Mode() )
+		if (targetChip->Should_Defer_ERS(die_id))	//NEW!!
 		{
 
 	#if (true == ERS_DEFER_SUS_ENABLE)

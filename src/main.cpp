@@ -343,6 +343,13 @@ int main(int argc, char* argv[])
 		std::cout << "ERS_CANCEL_TO_ENABLE: " << ((ERS_CANCEL_TO_ENABLE) ? "TRUE" : "FALSE") << std::endl;
 		std::cout << "ERS_DEFER_SUS_ENABLE: " << ((ERS_DEFER_SUS_ENABLE) ? "TRUE" : "FALSE") << std::endl;
 		std::cout << "ERS_TO_BY_ERASE_AGE: " << ((ERS_TO_BY_ERASE_AGE) ? "TRUE" : "FALSE") << std::endl;
+		std::cout << "ERS_LOCAL_TES_ENABLE: " << ((ERS_LOCAL_TES_ENABLE) ? "TRUE" : "FALSE") << std::endl;
+		std::cout << "ERS_PROGRESS_AWARE_ENABLE: "<< ((ERS_PROGRESS_AWARE_ENABLE) ? "TRUE" : "FALSE")<< std::endl;	//NEW!!
+		#if (ERS_PROGRESS_AWARE_ENABLE)
+		std::cout << "ERS_PROGRESS_THRESHOLD: "
+				<< ERS_PROGRESS_THRESHOLD << "%"
+				<< std::endl;
+		#endif
 		std::cout << "ERS_FAST12_RESUME_PENALTY: " << ((ERS_SUS_FAST12 && ERS_FAST12_RESUME_PENALTY) ? "TRUE" : "FALSE") << std::endl;
 		std::cout << "ERS_IDEAL_SUS_ENABLE: " << ((ERS_IDEAL_SUS_ENABLE) ? "TRUE" : "FALSE") << std::endl;
 #if (FIX_CHIP_BUFFER_MERGE || FIX_PARTIAL_READ_CHECK)

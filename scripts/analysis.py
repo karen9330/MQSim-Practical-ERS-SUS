@@ -30,8 +30,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)   # repo root (this file is in scripts/)
 WL = None          # set in main() (--wl or auto-detected)
 SCHEMES = ["BASE", "ES", "IES", "DES", "TES", "IDEAL"]
-LABELS = {"BASE": "Baseline", "ES": "ES", "IES": "I-ES", "DES": "D-ES", "TES": "T-ES", "IDEAL": "Ideal-ES", "TESE_64": "T-ES(erase, 64ms)",
-          "TESE": "T-ES(erase, 64ms)", "TES16": "T-ES(16ms)", "ESP": "ES", "RWB": "Ideal-ES (R/W burst)"}
+LABELS = {
+    "BASE": "Baseline", "ES": "ES", "IES": "I-ES",
+    "DES": "D-ES", "TES": "T-ES", "IDEAL": "Ideal-ES",
+    "TESE_64": "T-ES(erase, 64ms)",
+    "TESE": "T-ES(erase, 64ms)",
+    "TES16": "T-ES(16ms)",
+    "ESP": "ES",
+    "RWB": "Ideal-ES (R/W burst)",
+    "LTES": "Local T-ES(64ms)",
+    "PA60": "PA-TES(60%)",
+    "PA70": "PA-TES(70%)",
+    "PA80": "PA-TES(80%)",
+    "PA90": "PA-TES(90%)"
+}
 PCTS = [0.999, 0.9999, 0.99999]
 PCT_NAMES = ["99.9%", "99.99%", "99.999%"]
 CHUNK = 10_000_000
@@ -184,7 +196,23 @@ def plot(df, schemes, out_base, title, show_max=True, preset=DEFAULT_PRESET, dnf
                          "pdf.fonttype": 42, "axes.linewidth": 0.5})
     cols = PCT_NAMES + (["Max"] if show_max else [])
     ticklabels = [c if c != "Max" else "Max." for c in cols]
-    colors = ["#4c4c4c", "#e07b39", "#3b75af", "#519e3e", "#c03d3e", "#8d69b8", "#d4a017", "#4fb3bf"]
+    palette = ["#4c4c4c", "#e07b39", "#3b75af", "#519e3e",
+               "#c03d3e", "#8d69b8", "#d4a017", "#4fb3bf"]
+    scheme_colors = {
+        "BASE": "#4c4c4c",
+        "ES": "#e07b39",
+        "ESP": "#e07b39",
+        "IES": "#3b75af",
+        "DES": "#519e3e",
+        "TES": "#c03d3e",
+        "IDEAL": "#8d69b8",
+        "PA60": "#d4a017",
+        "PA70": "#4fb3bf",
+        "PA80": "#d97bb0",
+        "PA90": "#8c8c8c"
+    }
+    colors = [scheme_colors.get(s, palette[i % len(palette)])
+              for i, s in enumerate(schemes)]
     fig, axes = plt.subplots(1, 2, figsize=(3.33, 1.12))
     x = np.arange(len(cols))
     group = 0.84

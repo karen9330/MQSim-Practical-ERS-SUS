@@ -58,6 +58,7 @@ T2_QD=${T2_QD:-32}
 T2_SEC=${T2_SEC:-}
 RELAY=${RELAY:-1}
 MAG=${MAG:-30}
+FIO_SEC=${FIO_SEC:-600}                         # NEW!!!!
 CFG=LowLatency-SSD_240GB-Config.xml
 variant_lc=$(echo "$VARIANT" | tr '[:upper:]' '[:lower:]')
 if [ -n "$OP" ]; then
@@ -132,7 +133,7 @@ arg_for() {
   local a
   case $1 in
     DES)      a=0 ;;                               # 0 = always D-ES
-    TES|TESE) a=$N ;;
+    TES|TESE|LTES|PA60|PA70|PA80|PA90) a=$N ;;
     *)        a= ;;
   esac
   # ACT binaries read the multiplier as the 6th argument, so the 5th must be present (0 when unused)
@@ -141,7 +142,7 @@ arg_for() {
 }
 dir_for() {
   case $1 in
-    TES|TESE) if [ "$N" = "64" ]; then echo "$OUT/$1"; else echo "$OUT/${1}_${N}"; fi ;;
+    TES|TESE|LTES|PA60|PA70|PA80|PA90) if [ "$N" = "64" ]; then echo "$OUT/$1"; else echo "$OUT/${1}_${N}"; fi ;;
     *)        echo "$OUT/$1" ;;
   esac
 }
@@ -213,6 +214,9 @@ for s in $SCHEMES; do
   cp "$ROOT/atc19/$CFG" "$dir/"
   cp "$WL_SRC/$WL_IN" "$dir/$WL"
   set_xml "$dir/$CFG" Queue_Fetch_Size "$QFETCH"
+  if [ "$WORKLOAD" = "fio" ]; then                            #NEW!!!!
+    set_xml "$dir/$WL" Stop_Time "${FIO_SEC}000000000"
+  fi
   if [ -n "$OP" ]; then set_xml "$dir/$CFG" Overprovisioning_Ratio "$OP"; fi
   if [ "$WORKLOAD" = "starve" ]; then
     # fix the broken closing tag of the authors' file in the copy only
