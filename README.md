@@ -251,6 +251,93 @@ Files produced by each experiment:
 | `<OUT>/<OUT name>_tail_latency.png` / `.pdf` | the figure |
 | `<OUT>/cache/` | latency histograms cached by `analysis.py` (recomputed when a log changes) |
 
+## 7. Improvement Implementation
+
+### 7.1 Progress-aware T-ES (PA-TES)
+
+PA-TES adds a progress threshold `P` to the erase-age-based timeout mechanism. When an eligible read requests erase suspension, use D-ES if the timeout has been triggered or the current erase-step progress is at least `P`; otherwise, use I-ES.
+
+`P` is the percentage of the current erase step's execution time already completed. `build.sh` enables `ERS_PROGRESS_AWARE_ENABLE`, keeps Local T-ES disabled, and sets `ERS_PROGRESS_THRESHOLD` in `src/sim/Sim_Defs.h` for each variant:
+
+| Scheme | Progress threshold | Binary |
+|---|---:|---|
+| `PA60` | 60% | `MQSim_PA60` |
+| `PA70` | 70% | `MQSim_PA70` |
+| `PA80` | 80% | `MQSim_PA80` |
+| `PA90` | 90% | `MQSim_PA90` |
+
+### 7.2 Reproducing the PA-TES Experiments (FIO)
+
+Run from the repository root after installing the dependencies in Section 2. We use the 4 KB random, 70% read, QD16 FIO workload described in Section 4.2. No external trace is needed.
+
+Unlike the reproduction experiments in Section 5, the PA-TES experiments use `FIXALL=0`, `OPTS=0`, and `QFETCH=512`.
+
+**Build the binaries.** In a fresh shell, compile the four PA-TES variants and the reference policies with optional fixes and optimizations disabled:
+
+```bash
+mkdir -p runs
+FIXALL=0 OPTS=0 ONLY="BASE ESP IES DES IDEAL PA60 PA70 PA80 PA90" \
+    bash scripts/build.sh
+```
+
+`TES` shares `MQSim_DES` with D-ES, as in Section 5.1. If an existing binary is skipped, use a fresh build tag (e.g. add `TAG=pa600_v2` when building and set `VARIANT=_pa600_v2` when running).
+
+**Run the experiments.** Run all schemes for 600 seconds of simulated time, with timeout `N=64 ms` and one simulation job at a time:
+
+```bash
+WORKLOAD=fio VARIANT="" SCHEMES="BASE ESP IES DES TES PA60 PA70 PA80 PA90 IDEAL" \
+    FIO_SEC=600 QFETCH=512 N=64 JOBS=1 OUT=runs/formal_600s \
+    bash scripts/run.sh
+```
+
+Wait until the script finishes. Verify that each scheme has a completion summary and matching generated/serviced request counts before analyzing the results:
+
+```bash
+grep -H -E 'total requests generated|Simulation complete' runs/formal_600s/*/stdout.txt
+```
+
+Check the PA-TES threshold in each variant's `stdout.txt`. As in Section 5, existing completed or aborted runs may be skipped; use a new `OUT` directory when changing settings.
+
+### 7.3 Threshold Sensitivity and Policy Comparison
+
+**Threshold sensitivity.** Compare the four progress thresholds with I-ES, D-ES and the released T-ES. By default, `analysis.py` reports P99.9, P99.99, P99.999 and Max read/write latencies.
+
+```bash
+python3 scripts/analysis.py --dir runs/formal_600s \
+    --schemes "IES DES TES PA60 PA70 PA80 PA90" --jobs 1 \
+    --title "Progress-aware T-ES - 600s FIO"
+```
+
+Save the output before the next analysis, which otherwise overwrites the same CSV and figures:
+
+```bash
+mkdir -p runs/formal_600s/threshold_comparison
+cp runs/formal_600s/{tail_latency.csv,formal_600s_tail_latency.png,formal_600s_tail_latency.pdf} \
+    runs/formal_600s/threshold_comparison/
+```
+
+**Policy comparison.** Compare the selected threshold (PA60) with the six original policies using the same simulation outputs:
+
+```bash
+python3 scripts/analysis.py --dir runs/formal_600s \
+    --schemes "BASE ESP IES DES TES PA60 IDEAL" --jobs 1 \
+    --title "Comparison of Erase Suspension Policies"
+```
+
+```bash
+mkdir -p runs/formal_600s/policy_comparison
+cp runs/formal_600s/{tail_latency.csv,formal_600s_tail_latency.png,formal_600s_tail_latency.pdf} \
+    runs/formal_600s/policy_comparison/
+```
+
+| Result | Directory |
+|---|---|
+| Simulation outputs | `runs/formal_600s/<scheme>/` |
+| Threshold comparison (CSV, PNG, PDF) | `runs/formal_600s/threshold_comparison/` |
+| Policy comparison (CSV, PNG, PDF) | `runs/formal_600s/policy_comparison/` |
+
+The figures may differ in layout from the original presentation because the plotting script has since been updated.
+
 ## 8. References
 
 - S. Kim, J. Bae, H. Jang, W. Jin, J. Gong, S. Lee, T. J. Ham, J. W. Lee. "Practical Erase Suspension for Modern Low-latency SSDs." USENIX ATC '19. https://www.usenix.org/conference/atc19/presentation/kim-shine
