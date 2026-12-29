@@ -2,7 +2,7 @@
 #include "../../sim/Engine.h"
 #include "Flash_Chip.h"
 #include <assert.h>
-
+#include <cstring>			//新增
 extern bool gnStartPrint;
 
 
@@ -49,7 +49,7 @@ namespace NVM
 			CurrentERSSuspendCount = 0;
 			MaxSuspendCount = 0;
 
-			memset(Suspension_Dist, 0, sizeof(Suspension_Dist));
+			std::memset(Suspension_Dist, 0, sizeof(Suspension_Dist));
 		}
 
 		std::vector<Die*> Flash_Chip::All_dies;
@@ -70,6 +70,80 @@ namespace NVM
 #else
 			return gnERSSuspendOffCount > 0;
 #endif
+		}
+
+		bool Flash_Chip::In_Local_TES_Defer_Mode(flash_die_ID_type dieID)
+		{
+		#if (ERS_TO_BY_ERASE_AGE && ERS_LOCAL_TES_ENABLE)
+
+			if (gnERSSuspendOffCount > 0)
+				return true;
+
+			const sim_time_type now = Simulator->Time();
+			const sim_time_type limit =
+				(sim_time_type)ERS_SUS_TO_Time_MS * SIM_TIME_TO_MS_COEFF;
+
+			Die* targetDie = Dies[dieID];
+
+			return targetDie->ERS_start_time != INVALID_TIME &&
+				now - targetDie->ERS_start_time >= limit;
+
+		#else
+
+			return In_TES_Defer_Mode();
+
+		#endif
+		}
+
+		bool Flash_Chip::Should_Defer_ERS(flash_die_ID_type dieID)	//NEW!!
+		{
+		#if (ERS_PROGRESS_AWARE_ENABLE)
+
+			static_assert(
+				ERS_PROGRESS_THRESHOLD >= 0 &&
+				ERS_PROGRESS_THRESHOLD <= 100,
+				"Invalid progress threshold"
+			);
+
+			// Global timeout protection
+			if (In_TES_Defer_Mode())
+				return true;
+
+			Die* targetDie = Dies[dieID];
+			const sim_time_type now = Simulator->Time();
+
+			if (targetDie->CurrentCMD == NULL ||
+				targetDie->Expected_finish_time == INVALID_TIME ||
+				targetDie->Expected_finish_time <= now)
+				return false;
+
+			switch (targetDie->CurrentCMD->CommandCode)
+			{
+				case CMD_ERASE:
+				case CMD_ERASE_BLOCK:
+				case CMD_ERASE_BLOCK_MULTIPLANE:
+					break;
+
+				default:
+					return false;
+			}
+			const sim_time_type remaining =
+				targetDie->Expected_finish_time - now;
+
+			const sim_time_type step_remaining =
+				remaining % ERS_TIME_PER_LOOP;
+
+			const sim_time_type max_wait =
+				(sim_time_type)ERS_TIME_PER_LOOP *
+				(100 - ERS_PROGRESS_THRESHOLD) / 100;
+
+			return step_remaining <= max_wait;
+
+		#else
+
+			return In_Local_TES_Defer_Mode(dieID);
+
+		#endif
 		}
 
 		Flash_Chip::~Flash_Chip()
@@ -388,7 +462,7 @@ namespace NVM
 
 #if  (ERS_CANCEL_TO_ENABLE)
 	#if (ERS_DEFER_SUS_ENABLE)
-				if (In_TES_Defer_Mode())
+				if (Should_Defer_ERS(dieID))		//NEW!!
 				{
 					gnTESDeferSuspendCount++;
 					// go ahead to current ERS loop ~

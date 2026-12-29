@@ -34,6 +34,9 @@
 	//   true : paper definition - any ERASE (running or suspended) whose first start on the die was >= N ms ago;
 	//          while such an erase exists, ALL chips use D-ES. Checked at every suspend decision.
 	#define ERS_TO_BY_ERASE_AGE       (false)
+	#define ERS_LOCAL_TES_ENABLE 	  (false)		//NEW!!!!
+	#define ERS_PROGRESS_AWARE_ENABLE (false)		//NEW!!
+	#define ERS_PROGRESS_THRESHOLD (80)				//NEW!!
 	#define ERS_IDEAL_SUS_ENABLE      (false)
 	#define ERS_SUS_FAST12            (false)
 	// ES resume penalty (only used when ERS_SUS_FAST12):

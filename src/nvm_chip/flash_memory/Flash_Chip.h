@@ -42,6 +42,8 @@ namespace NVM
 			//   ERS_TO_BY_ERASE_AGE == false : original behaviour, gnERSSuspendOffCount > 0
 			//   ERS_TO_BY_ERASE_AGE == true  : N == 0, or ANY die in the SSD has an erase started >= N ms ago
 			static bool In_TES_Defer_Mode();
+			bool In_Local_TES_Defer_Mode(flash_die_ID_type dieID);		//NEW!!
+			bool Should_Defer_ERS(flash_die_ID_type dieID);				//NEW!!
 			static std::vector<Die*> All_dies;//every die of every chip, used by the global erase-age scan
 				
 			void StartCMDXfer()
